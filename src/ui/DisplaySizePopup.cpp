@@ -176,7 +176,7 @@ void DisplaySizePopup::Draw(Renderer& r, TextRenderer& text){
 	DrawBox(r, text, "Display Size", width, height);
 
 	auto* renderer = r.GetMaster();
-	Colour hdr = Colours::ORANGE;
+	Colour hdr = UiColours::Accent();
 	Colour txt = Colours::WHITE;
 
 	int lx = boxX + 16;

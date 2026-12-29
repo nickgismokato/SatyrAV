@@ -1,4 +1,5 @@
 #include "render/RectF.hpp"
+#include "core/PerfLog.hpp"
 #include "render/SlaveWindow.hpp"
 #include <SDL3/SDL.h>
 #include <cmath>
@@ -354,6 +355,7 @@ namespace{
 } // namespace
 
 void SlaveWindow::DrawText(Renderer& r, TextRenderer& text){
+	const uint64_t perfStart = Perf::On() ? Perf::NowNs() : 0;
 	auto* renderer = r.GetSlave();
 	if(!renderer) return;
 	// Text lives inside the targeted rect — use target dims for layout.
@@ -581,6 +583,10 @@ void SlaveWindow::DrawText(Renderer& r, TextRenderer& text){
 		}
 	}
 
+	const uint64_t perfText = Perf::On() ? Perf::NowNs() : 0;
+	if(perfStart) Perf::Add(Perf::Stage::SlaveText, perfText - perfStart);
+	Perf::Scope perfCountdowns(Perf::Stage::SlaveCountdowns);
+
 	// (1.7) Countdown pass — drawn last so it sits above any text/images
 	// visually. Format `MM:SS` (both sides zero-padded, max 59:59), with
 	// an optional language label prefix. Multiple active countdowns stack
@@ -605,7 +611,7 @@ void SlaveWindow::DrawText(Renderer& r, TextRenderer& text){
 				std::string body;
 				if(e.label == "en")      body = "Countdown: ";
 				else if(e.label == "da") body = "Nedtælling: ";
-				char digits[8];
+				char digits[32];
 				std::snprintf(digits, sizeof(digits), "%02d:%02d", mins, secs);
 				body += digits;
 
@@ -628,6 +634,7 @@ void SlaveWindow::DrawMedia(Renderer& r, MediaPlayer& media){
 	// IsVideoPlaying()) so a paused video keeps presenting its last
 	// decoded frame on `K` instead of disappearing.
 	if(media.HasVideo()){
+		Perf::Scope perf(Perf::Stage::SlaveVideo);
 		auto* tex = media.GetVideoTexture();
 		if(tex){
 			RenderModifiers noMods;
@@ -648,6 +655,7 @@ void SlaveWindow::DrawMedia(Renderer& r, MediaPlayer& media){
 	// (1.8.3) The list is kept sorted by `layer()` at push time, ties in
 	// push order, so iterating it in order is already the correct depth
 	// sort — see InsertImageByLayer.
+	Perf::Scope perf(Perf::Stage::SlaveImages);
 	for(auto& img : imageEntries){
 		// Animated GIF: advance the current frame by wall time. The frame
 		// delay vector is aligned 1:1 with `frames`, so we roll forward as
@@ -673,7 +681,11 @@ void SlaveWindow::DrawMedia(Renderer& r, MediaPlayer& media){
 
 void SlaveWindow::DrawParticles(SDL_Renderer* renderer, float dt){
 	for(auto& p : particleEntries){
-		p.system.Update(dt);
+		{
+			Perf::Scope perf(Perf::Stage::ParticleUpdate);
+			p.system.Update(dt);
+		}
+		Perf::Scope perf(Perf::Stage::ParticleDraw);
 		p.system.Draw(renderer);
 	}
 	// (1.4) Garbage-collect smooth-stopping systems that have drained
@@ -690,10 +702,30 @@ void SlaveWindow::Update(Renderer& r, MediaPlayer& media, float dt){
 	PruneExpired();
 	// (2.1.0) A see-through scene leaves the background empty (alpha 0), so
 	// whatever is underneath the slave window shows there.
-	Clear(r, r.IsSlaveSeeThrough() ? Colour{0, 0, 0, 0} : bgColour);
-	media.UpdateVideoFrame(r.GetSlave());
+	{
+		Perf::Scope perf(Perf::Stage::SlaveClear);
+		Clear(r, r.IsSlaveSeeThrough() ? Colour{0, 0, 0, 0} : bgColour);
+	}
+	{
+		Perf::Scope perf(Perf::Stage::SlaveVideo);
+		media.UpdateVideoFrame(r.GetSlave());
+	}
 	DrawMedia(r, media);
 	if(r.GetSlave()) DrawParticles(r.GetSlave(), dt);
+	// (2.2.0) What is on the slave, for the performance log.
+	if(Perf::On()){
+		int64_t particles = 0, trail = 0, animated = 0;
+		for(const auto& p : particleEntries){
+			particles += p.system.ParticleCount();
+			trail += p.system.TrailSampleCount();
+		}
+		for(const auto& img : imageEntries) if(!img.frames.empty()) animated++;
+		Perf::Set(Perf::Gauge::ActiveParticles, particles);
+		Perf::Set(Perf::Gauge::TrailSamples, trail);
+		Perf::Set(Perf::Gauge::Images, (int64_t)imageEntries.size());
+		Perf::Set(Perf::Gauge::AnimationImages, animated);
+		Perf::Set(Perf::Gauge::TextLines, (int64_t)textEntries.size());
+	}
 }
 
 // Apply capitalisation (if the flag is set) to a single run's text in place.
@@ -1177,9 +1209,11 @@ void SlaveWindow::RenderTextureFitted(SDL_Renderer* r, SDL_Texture* tex,
 	SDL_FRect dst = FRectI(drawX, drawY, drawW, drawH);
 
 	if(rotation != 0.0f){
+		Perf::Count(Perf::Counter::DrawCalls);
 		SDL_RenderTextureRotated(r, tex, srcRect, &dst,
 			(double)rotation, nullptr, SDL_FLIP_NONE);
 	} else{
+		Perf::Count(Perf::Counter::DrawCalls);
 		SDL_RenderTexture(r, tex, srcRect, &dst);
 	}
 

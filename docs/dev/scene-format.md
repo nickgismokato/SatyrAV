@@ -116,7 +116,7 @@ A note that nothing references raises a parser warning (listed by the project sc
 
 ### [Macro]
 
-Named, reusable blocks of commands. Inlined at parse time when referenced from `[Commands]` with `macro <Name>`. No parameters, no nesting.
+Named, reusable blocks of commands. Inlined at parse time when referenced from `[Commands]` with `macro <Name>`. `run{}`, `loop(){}`, `group{}`, `for` and other macros work in the body. No parameters.
 
 ```ini
 [Macro]
@@ -392,6 +392,16 @@ loop(3, 1){
     text "Slide content"
     text "More content"
 }
+```
+
+### `for NAME in (from,to[,step]) do` … `end do`
+
+Writes out the lines inside once per number, with `.[NAME].` replaced by the number. Expanded at parse time; `if NAME == N do` … `end if` and `break` work inside. See [commands.md](commands.md#for-name-in-fromto-do).
+
+```
+for i in (1,100) do
+    show picture.[i].png
+end do
 ```
 
 ### `group NAME{ … }`

@@ -7,6 +7,8 @@
 #include "helpers.hpp"
 #include "render/MediaPlayer.hpp"
 
+#include <algorithm>
+
 extern "C"{
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -24,10 +26,12 @@ constexpr int kSeconds = 4;
 // Luma of frame i: 20 at the start, rising 2 per frame (216 at 3.92 s).
 int LumaFor(int frame){ return 20 + 2 * frame; }
 
-bool MakeTestClip(const std::string& path){
+// FFV1 (`depth` 10 or 16) is FFmpeg's own and always there; its frames are
+// yuv420p10 / yuv420p16.
+bool MakeTestClip(const std::string& path, int depth = 8){
 	AVFormatContext* oc = nullptr;
 	if(avformat_alloc_output_context2(&oc, nullptr, nullptr, path.c_str()) < 0 || !oc) return false;
-	const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_MPEG4);
+	const AVCodec* codec = avcodec_find_encoder(depth > 8 ? AV_CODEC_ID_FFV1 : AV_CODEC_ID_MPEG4);
 	AVStream* st = codec ? avformat_new_stream(oc, nullptr) : nullptr;
 	AVCodecContext* c = codec ? avcodec_alloc_context3(codec) : nullptr;
 	bool ok = st && c;
@@ -35,7 +39,8 @@ bool MakeTestClip(const std::string& path){
 		c->width = 320; c->height = 240;
 		c->time_base = AVRational{1, kFps};
 		c->framerate = AVRational{kFps, 1};
-		c->pix_fmt = AV_PIX_FMT_YUV420P;
+		c->pix_fmt = depth == 10 ? AV_PIX_FMT_YUV420P10
+			: depth == 16 ? AV_PIX_FMT_YUV420P16 : AV_PIX_FMT_YUV420P;
 		c->gop_size = kFps;      // a keyframe every second, to seek to
 		c->max_b_frames = 0;
 		c->bit_rate = 400000;
@@ -66,6 +71,20 @@ bool MakeTestClip(const std::string& path){
 	};
 	for(int i = 0; ok && i < kSeconds * kFps; i++){
 		av_frame_make_writable(f);
+		if(depth > 8){
+			auto fill = [&](int plane, int w, int h, int v8){
+				for(int y = 0; y < h; y++){
+					auto* row = (uint16_t*)(f->data[plane] + y * f->linesize[plane]);
+					std::fill(row, row + w, (uint16_t)(v8 << (depth - 8)));
+				}
+			};
+			fill(0, c->width, c->height, LumaFor(i));
+			fill(1, c->width / 2, c->height / 2, 128);
+			fill(2, c->width / 2, c->height / 2, 128);
+			f->pts = i;
+			send(f);
+			continue;
+		}
 		for(int y = 0; y < c->height; y++)
 			memset(f->data[0] + y * f->linesize[0], LumaFor(i), c->width);
 		for(int y = 0; y < c->height / 2; y++){
@@ -171,6 +190,22 @@ TEST_CASE("Video: play, seek, seek while paused, end of clip"){
 		}));
 	}
 
+	SUBCASE("the clip plays to its last frame"){
+		// (2.2.0) The decoder is drained at end of file. Before, the frames it
+		// still held (up to one per decoder thread) were lost, so the last
+		// picture on screen was from well before the end.
+		REQUIRE(media.SeekVideo(3.3));
+		int brightest = -1;
+		CHECK(WaitFor(3000, [&]{
+			pump();
+			if(media.HasVideo()) brightest = std::max(brightest, ScreenLuma(rig, media));
+		}, [&]{ return !media.HasVideo(); }));
+		// The clip has 100 packets but 99 decodable frames (ffprobe agrees),
+		// so the last picture is frame 98, at 3.92 s. Without the drain it
+		// stopped around 3.4 s.
+		CHECK(brightest >= LumaFor(kSeconds * kFps - 2) - 1);
+	}
+
 	SUBCASE("seeking past the end ends the clip"){
 		REQUIRE(media.SeekVideoBy(100.0));
 		CHECK(WaitFor(2000, pump, [&]{ return !media.HasVideo(); }));
@@ -179,4 +214,28 @@ TEST_CASE("Video: play, seek, seek while paused, end of clip"){
 
 	media.StopAll();
 	media.Shutdown();
+}
+
+TEST_CASE("Video: 10-bit and 16-bit clips play"){
+	for(int depth : {10, 16}){
+		CAPTURE(depth);
+		TempDir tmp("render-depth");
+		const std::string clip = tmp.File("deep.mkv");
+		REQUIRE(MakeTestClip(clip, depth));
+		OffscreenRig rig;
+		REQUIRE(rig.ok);
+		MediaPlayer media;
+		REQUIRE(media.Init());
+		SDL_Renderer* sr = rig.r.GetSlave();
+		auto pump = [&]{ media.Update(); media.UpdateVideoFrame(sr); };
+		REQUIRE(media.PlayVideo(clip, sr, rig.W(), rig.H()));
+		REQUIRE(media.SeekVideo(2.0));
+		CHECK(WaitFor(3000, pump, [&]{ return media.GetVideoPosition() > 2.1; }));
+		media.ToggleVideoPause();
+		// The right brightness for the time: the depth is converted, not cut.
+		const int want = LumaFor((int)(media.GetVideoPosition() * kFps + 0.5));
+		CHECK(std::abs(ScreenLuma(rig, media) - want) <= 14);
+		media.StopAll();
+		media.Shutdown();
+	}
 }

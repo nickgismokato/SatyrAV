@@ -1,4 +1,6 @@
 #include "App.hpp"
+#include "core/TexReader.hpp"
+#include "core/PerfLog.hpp"
 #include "core/Config.hpp"
 #include "core/Platform.hpp"
 #include "core/AssetPath.hpp"
@@ -163,7 +165,7 @@ void App::OpenProject(const ProjectData& project){
 
 	// (1.5) Capture mirror. Force-off in windowed-slave dev mode — the
 	// saved config value is preserved so flipping back to fullscreen
-	// auto-restores the last choice (see TODO Phase D Q4).
+	// auto-restores the last choice.
 	if(!renderer.HasCapture() &&
 	   config.captureEnabled &&
 	   !config.slaveWindowed){
@@ -201,6 +203,8 @@ void App::Run(){
 // off-screen video driver (tests/render/).
 void App::Frame(float dt){
 	{
+		// (2.2.0) Includes whatever a key sets off: a cue runs here.
+		Perf::Scope perfInput(Perf::Stage::Input);
 		SDL_Event event;
 		while(SDL_PollEvent(&event)){
 			if(event.type == SDL_EVENT_QUIT){
@@ -263,6 +267,20 @@ void App::Frame(float dt){
 				continue;
 			}
 
+			// ── TeX import: T while the help popup is open, in a project. The
+			// result shows in the popup.
+			if(event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
+				event.key.key == Keys::TEX_IMPORT && inProject &&
+				helpPopup.IsVisible() && !scannerPopup.IsVisible() &&
+				!input.IsTextInputMode()){
+				auto* perfScreen = static_cast<PerformanceScreen*>(
+					screens[ScreenID::Performance].get());
+				if(perfScreen){
+					helpPopup.ShowImport(TexReader::ImportProject(perfScreen->GetProjectPath()));
+				}
+				continue;
+			}
+
 			// ── Project scanner: C in a project, or O while the debug popup
 			// is open (the old Overview chord). Not while typing.
 			if(event.type == SDL_EVENT_KEY_DOWN && inProject &&
@@ -312,6 +330,7 @@ void App::Frame(float dt){
 			if(!input.IsTextInputMode()){
 				if(action == InputAction::Help){
 					helpPopup.inProject = inProject;
+					helpPopup.ClearImport();
 					helpPopup.Toggle();
 					continue;
 				}
@@ -326,26 +345,40 @@ void App::Frame(float dt){
 		}
 
 		if(currentScreen){
-			// Size popup consumes dt for hold-to-repeat modifiers.
-			if(sizePopup.IsVisible()) sizePopup.Update(dt);
-
-			currentScreen->Update(dt);
+			{
+				Perf::Scope perfUpdate(Perf::Stage::Update);
+				// Size popup consumes dt for hold-to-repeat modifiers.
+				if(sizePopup.IsVisible()) sizePopup.Update(dt);
+				currentScreen->Update(dt);
+			}
+			// Measures its master and slave parts itself.
 			currentScreen->Draw(renderer, textRenderer);
 
-			// Draw popups on top of the screen content
-			helpPopup.Draw(renderer, textRenderer);
-			debugPopup.Draw(renderer, textRenderer);
-			sizePopup.Draw(renderer, textRenderer);
-			scannerPopup.Draw(renderer, textRenderer);
+			{
+				// Draw popups on top of the screen content
+				Perf::Scope perfMaster(Perf::Stage::MasterDraw);
+				helpPopup.Draw(renderer, textRenderer);
+				debugPopup.Draw(renderer, textRenderer);
+				sizePopup.Draw(renderer, textRenderer);
+				scannerPopup.Draw(renderer, textRenderer);
+			}
 
 			// Single present for the entire frame
-			renderer.PresentMaster();
+			{
+				Perf::Scope perfPresent(Perf::Stage::PresentMaster);
+				renderer.PresentMaster();
+			}
 
 			// (1.5) Capture mirror presents every frame App::Run draws,
 			// independent of which screen is up. While outside a project
 			// the slaveTarget isn't refreshed, so the capture window
 			// simply repeats its last frame (or the debug placeholder).
-			renderer.PresentCapture();
+			{
+				Perf::Scope perfPresent(Perf::Stage::PresentCapture);
+				renderer.PresentCapture();
+			}
+			// (2.2.0) One frame: from the end of the last to the end of this.
+			Perf::FrameDone(Perf::NowNs());
 		}
 	}
 }

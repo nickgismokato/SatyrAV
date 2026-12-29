@@ -53,11 +53,11 @@ void Popup::DrawBox(Renderer& r, TextRenderer& text,
 	// Solid opaque background
 	r.DrawRect(renderer, boxX, boxY, popW, popH, Colours::BACKGROUND);
 	// Border
-	r.DrawRect(renderer, boxX, boxY, popW, popH, Colours::ORANGE, false);
+	r.DrawRect(renderer, boxX, boxY, popW, popH, UiColours::Accent(), false);
 
 	// Title bar
 	r.DrawRect(renderer, boxX + 1, boxY + 1, popW - 2, 30, Colours::HEADER_BG);
-	text.DrawTextCentered(renderer, title, boxX + popW / 2, boxY + 7, Colours::ORANGE);
+	text.DrawTextCentered(renderer, title, boxX + popW / 2, boxY + 7, UiColours::Accent());
 
 	// Drag hint
 	text.DrawText(renderer, "=", boxX + 6, boxY + 7, {0x55, 0x55, 0x55, 0xFF});

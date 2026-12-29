@@ -131,6 +131,12 @@ With the debug popup open:
 | D → S | **Targeted display editor**: move, size and turn the area SatyrAV draws into — `W` `A` `S` `D` move, `Z` / `X` size, `Q` / `E` turn, hold SHIFT for small steps, `C` back to the whole screen. ESC saves it to `schema.toml` and closes. |
 | D → O | The project scanner (same as `C`). |
 
+With the help popup open, in a project:
+
+| Keys | Action |
+|---|---|
+| H → T | Import the manuscripts in `texfiles/` as scenes; see [Importing manuscripts](project.md#importing-manuscripts). The result shows in the popup. |
+
 ## Project scanner
 
 `C` in a project (or `D` → `O`) checks the whole project for mistakes, so you find them before the audience does. It reads the files from disk, so edits made since the project was opened are checked without `U`. It only runs when the window opens and when you press `R`, so it costs nothing during the show.

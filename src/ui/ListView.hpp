@@ -21,7 +21,8 @@ public:
 
 	bool showLineNumbers = false;
 	int maxDisplayChars  = 0; // 0 = no limit
-	Colour selectedColour = Colours::ORANGE;
+	// (2.2.0) Unset (alpha 0) = the Options accent colour.
+	Colour selectedColour = {0, 0, 0, 0};
 
 private:
 	std::vector<std::string> items;

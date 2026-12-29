@@ -1,5 +1,6 @@
 #include "ui/DebugPopup.hpp"
 #include "core/Version.hpp"
+#include "core/PerfLog.hpp"
 #include <cstdio>
 
 namespace SatyrAV{
@@ -14,14 +15,14 @@ void DebugPopup::Draw(Renderer& r, TextRenderer& text){
 	int totalW = colW * 2 + 40;
 	// Count max lines in either column to compute height
 	int leftLines = 15; // version + scene(3) + command(4) + display(4) + backstage(2)
-	int rightLines = 12; // fonts(4) + cache(3) + video(4) + blank(1)
+	int rightLines = 17; // fonts(4) + cache(3) + video(4) + blank(1) + performance(5)
 	int maxLines = (leftLines > rightLines) ? leftLines : rightLines;
 	int totalH = maxLines * lineH + 60 + lineH + 8; // + footer hint row
 
 	DrawBox(r, text, "Debug", totalW, totalH);
 	auto* renderer = r.GetMaster();
 
-	Colour hdr = Colours::ORANGE;
+	Colour hdr = UiColours::Accent();
 	Colour txt = Colours::WHITE;
 	Colour ok  = Colours::LIME_GREEN;
 	Colour err = {0xFF, 0x44, 0x44, 0xFF};
@@ -138,6 +139,31 @@ void DebugPopup::Draw(Renderer& r, TextRenderer& text){
 	text.DrawText(renderer,
 		"  Sounds: " + std::to_string(info.activeSounds), rx, y,
 		info.activeSounds > 0 ? txt : dim);
+	y += lineH + 4;
+
+	// (2.2.0) The performance log's last second.
+	text.DrawText(renderer, "Performance (last second)", rx, y, hdr); y += lineH;
+	const Perf::Live& pl = Perf::LastSecond();
+	if(!Perf::Running()){
+		text.DrawText(renderer, "  Log off, or no show running", rx, y, dim); y += lineH;
+	} else if(!pl.valid){
+		text.DrawText(renderer, "  Measuring...", rx, y, dim); y += lineH;
+	} else{
+		char buf[96];
+		std::snprintf(buf, sizeof(buf), "  %.0f fps  %.1f / %.1f ms max",
+			pl.fps, pl.frameAvgMs, pl.frameMaxMs);
+		text.DrawText(renderer, buf, rx, y, txt); y += lineH;
+		std::snprintf(buf, sizeof(buf), "  Over 33 ms: %d   Spikes: %d", pl.over33, pl.spikes);
+		text.DrawText(renderer, buf, rx, y, pl.spikes ? Colours::ORANGE : txt); y += lineH;
+		int worst = 0;
+		for(int k = 1; k < (int)Perf::Stage::Count; k++)
+			if(pl.stageAvgMs[k] > pl.stageAvgMs[worst]) worst = k;
+		std::snprintf(buf, sizeof(buf), "  Most: %s %.1f ms", Perf::StageName((Perf::Stage)worst),
+			pl.stageAvgMs[worst]);
+		text.DrawText(renderer, buf, rx, y, txt); y += lineH;
+		std::snprintf(buf, sizeof(buf), "  Text rasterised: %lld /s", (long long)pl.textRasterised);
+		text.DrawText(renderer, buf, rx, y, txt); y += lineH;
+	}
 
 	// (1.6) Footer hint — sub-menus reachable from this popup.
 	int footerY = boxY + totalH - lineH - 10;

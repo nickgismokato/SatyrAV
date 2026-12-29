@@ -13,7 +13,8 @@ A cue goes through three stages: the parser turns a line into a `Command` (`core
 | Sections, `[Options]`, `[Preload]`, `[Macro]`, `[Cue]`, `[Backstage]`, `[Animation]` | `SceneParser::ParseFile` (`core/SceneParser.cpp`); `[Animation]` blocks in `ParseAnimationBlock`, `[Backstage]` keys in `Backstage::ApplyKey` (`core/Backstage.cpp`) |
 | Option names and aliases | `LookupOptionKey` (`core/OptionKeys.cpp`) |
 | One command line: keyword, arguments | `ParseSingleCommand` (`core/SceneParser.cpp`) |
-| `&`, `run{}`, `loop(){}`, `group{}`, `macro` | `ProcessLogicalCommand`, `ExpandLoop`, `TagCommandWithGroup` |
+| `for`, `if`, `break`, `.[i].` | `ForLoop::Expand` (`core/ForLoop.cpp`), on the lines of the file before any command is parsed |
+| `&`, `run{}`, `loop(){}`, `group{}`, `macro` | `ProcessLogicalCommand`, `ParseBody`, `ExpandLoop`, `TagCommandWithGroup` |
 | Modifiers | `ParseModifiers` → `RenderModifiers` (`core/Types.hpp`) |
 | Text, `+` pieces, `bold()` / `it()` / `colour()` per piece | `ParseTextRuns`, `SplitPlus` → `TextRun` |
 | `use` / `fontSize` | parsed in `ParseSingleCommand`, applied to the text below by the stamping pass at the end of `ParseFile` |
@@ -115,7 +116,7 @@ Defines reusable command blocks that can be expanded anywhere in `[Commands]` vi
         ...
     }
     ```
-- **Behaviour:** At parse time, every `macro MacroName` inside `[Commands]` is replaced by the macro's body. No parameters, no nesting.
+- **Behaviour:** At parse time, every `macro MacroName` inside `[Commands]` is replaced by the macro's body. `run{}`, `loop(){}`, `group{}`, `for` and other macros all work in the body. A macro that uses itself is left out with a warning. No parameters: the index of a loop around `macro NAME` is not known inside the macro.
 - **Example:**
     ```txt
     [Macro]
@@ -627,6 +628,41 @@ Change the font or the font size of the text **below** this line in the scene fi
     }
     ```
 
+### `for NAME in (FROM,TO) do`
+
+- **Syntax:**
+    ```txt
+    for NAME in (FROM,TO) do
+        commands...
+    end do
+
+    for NAME in (FROM,TO,STEP) do
+        commands...
+    end do
+    ```
+- **Arguments:**
+    - `NAME` — the index. Letters (`æøå` too), digits and `_`.
+    - `FROM`, `TO` — whole numbers, both included. Negative numbers work, and so does the index of a loop around this one.
+    - `STEP` — optional; `1`, or `-1` when `FROM` is bigger than `TO`. `0` is an error.
+- **Behaviour:** Expanded at parse time to the lines inside, once per number, exactly as if written out by hand: each line is its own cue. Works in `[Commands]` and in `[Macro]` bodies. `run{}`, `loop(){}`, `group{}`, `macro` and other `for` loops work inside, and a `for` works inside them.
+- **`.[NAME].`** is replaced by the number, anywhere on the line, also in quotes. No zero-padding: `7`, not `007`.
+    - The two dots belong to the notation: `pic.[i].ture.png` is `pic4ture.png`.
+    - The second dot stays when a file extension and nothing more follows: `picture.[i].png` is `picture4.png`.
+    - Two in a row may share a dot: `p.[a].[b].png` is `p12.png`.
+- **`if … do` / `end if`** inside a loop keeps the lines in between only when the condition holds: `==`, `!=`, `<`, `<=`, `>`, `>=` between indexes and whole numbers. The index is written without dots and brackets here.
+- **`break`** ends the innermost loop at that point. A `run{` it sits inside is closed first.
+- **Limit:** all loops of a scene together write out at most 20000 lines; the rest is left out with a warning.
+- **Mistakes** are listed by the project scanner: a bad header, a missing `end do` / `end if`, a step of 0, a range that never runs, an index used twice, `.[x].` with no loop of that name around it, and files the loop names that don't exist. A loop with a bad header is left out; with no `end do` its lines are kept once.
+- **Example:**
+    ```txt
+    for i in (1,100) do
+        show picture.[i].png
+        if i == 50 do
+            clear
+        end if
+    end do
+    ```
+
 ### `group NAME{ ... }`
 
 - **Syntax:**
@@ -636,7 +672,7 @@ Change the font or the font size of the text **below** this line in the scene fi
     }
     ```
 - **Arguments:** `NAME` — identifier used later with `clear NAME`.
-- **Behaviour:** Every command inside the body is parsed just like at the top level — plain lines, `run{}`, `loop(){}`, and `macro NAME` all work — and each one becomes its own navigator row. The group block adds *no* cueing behaviour; its sole effect is to tag every piece of slave content the body produces with the group name. Wrap the body in `run{}` (as in the example below) if you want everything to fire on a single key press. Plain `clear` leaves groups alone; `clearText` and `clearImages` remove grouped text and images too; `clear NAME` removes one group, `clearAll` everything.
+- **Behaviour:** Every command inside the body is parsed just like at the top level — plain lines, `run{}`, `loop(){}`, `for`, and `macro NAME` all work — and each one becomes its own navigator row. The group block adds *no* cueing behaviour; its sole effect is to tag every piece of slave content the body produces with the group name. Wrap the body in `run{}` (as in the example below) if you want everything to fire on a single key press. Plain `clear` leaves groups alone; `clearText` and `clearImages` remove grouped text and images too; `clear NAME` removes one group, `clearAll` everything.
 - **Example:**
     ```txt
     group SpinningHearts{

@@ -24,12 +24,12 @@ public:
 	void DrawText(SDL_Renderer* renderer,
 		const std::string& text,
 		int x, int y,
-		Colour colour = Colours::ORANGE);
+		Colour colour = UiColours::Accent());
 
 	void DrawTextCentered(SDL_Renderer* renderer,
 		const std::string& text,
 		int centerX, int y,
-		Colour colour = Colours::ORANGE);
+		Colour colour = UiColours::Accent());
 
 	// Slave display text (uses slaveFontSize). The optional bold/italic
 	// flags pick the matching loaded face — regular / italic / bold /

@@ -83,7 +83,7 @@ void ScannerPopup::Draw(Renderer& r, TextRenderer& text){
 			}
 			s += "...";
 		}
-		const Colour c = row.kind == Row::Kind::File ? Colours::ORANGE
+		const Colour c = row.kind == Row::Kind::File ? UiColours::Accent()
 			: row.kind == Row::Kind::Error ? err : warn;
 		text.DrawText(renderer, s, x, y, c);
 		y += lineH;

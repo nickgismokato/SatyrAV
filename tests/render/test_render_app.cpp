@@ -250,3 +250,110 @@ TEST_CASE("App: a CRLF scene shows pictures in nested folders with spaces, prelo
 	for(const auto& im : rig.Perf().GetSlaveWindow().GetImageEntries()) CHECK(im.tex != nullptr);
 	rig.Key(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
 }
+
+TEST_CASE("App: TeX import with H, then T"){
+	TempDir tmp("render-app");
+	const std::string project = MakeProject(tmp);
+	tmp.Write("TestRevy_2026/texfiles/sang.tex",
+		"\\title{Ny sang}\\begin{song}\n\\sings{A}\nEn\n\\end{song}\n");
+	AppRig rig(false);
+	REQUIRE(rig.ok);
+	rig.OpenAndEnter(project);
+	const fs::path out = fs::path(project) / "scenes" / "Nysang.ngk";
+	rig.Key(SDLK_T, SDL_SCANCODE_T);               // help is closed: nothing
+	CHECK_FALSE(fs::exists(out));
+	rig.Key(SDLK_H, SDL_SCANCODE_H);
+	rig.Key(SDLK_T, SDL_SCANCODE_T);
+	CHECK(fs::exists(out));
+	rig.Key(SDLK_H, SDL_SCANCODE_H);
+	// The show goes on as before.
+	rig.Enter();
+	CHECK(rig.HasText("Hello"));
+	rig.Key(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
+}
+
+TEST_CASE("App: opening a project makes its texfiles folder"){
+	TempDir tmp("render-app");
+	const std::string project = MakeProject(tmp);
+	AppRig rig(false);
+	REQUIRE(rig.ok);
+	rig.OpenAndEnter(project);
+	CHECK(fs::is_directory(fs::path(project) / "texfiles"));
+	rig.Key(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
+}
+
+TEST_CASE("App: the performance log measures a show"){
+	TempDir tmp("render-app");
+	const std::string project = MakeProject(tmp);
+	AppRig rig(false);
+	REQUIRE(rig.ok);
+	Config::Instance().perfLogEnabled = true;
+	rig.OpenAndEnter(project);
+	const fs::path dir = fs::path(project) / "perflog";
+	CHECK_FALSE(fs::exists(dir));                  // nothing before the first cue
+	rig.Enter();                                   // text "Hello"
+	rig.Enter();                                   // show bg.bmp
+	REQUIRE(rig.HasText("Hello"));
+	rig.Frames(75);                                // over a second
+	rig.Key(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);     // leaving ends the show
+	Config::Instance().perfLogEnabled = false;
+
+	const std::string csv = ReadAll(FindFile(dir, "-perf.csv"));
+	const std::string log = ReadAll(FindFile(dir, "-perf.log"));
+	INFO(log);
+	std::istringstream in(csv);
+	std::string header, row;
+	std::getline(in, header);
+	REQUIRE(std::getline(in, row));
+	auto field = [&](const std::string& name){
+		std::vector<std::string> h, r;
+		std::string x;
+		for(std::istringstream a(header); std::getline(a, x, ',');) h.push_back(x);
+		for(std::istringstream b(row); std::getline(b, x, ',');) r.push_back(x);
+		for(size_t i = 0; i < h.size() && i < r.size(); i++) if(h[i] == name) return r[i];
+		return std::string("missing");
+	};
+	CHECK(std::stod(field("fps")) > 5);
+	CHECK(std::stod(field("slave_text_avg_ms")) > 0);
+	CHECK(std::stod(field("master_draw_avg_ms")) > 0);
+	CHECK(std::stoi(field("text_rasterised")) > 0);
+	CHECK(std::stoi(field("draw_calls")) > 0);
+	CHECK(std::stoi(field("images_max")) >= 1);
+	CHECK(std::stoi(field("ram_mb")) > 0);
+	CHECK(log.find("CPU: ") != std::string::npos);
+	CHECK(log.find("Display 0: ") != std::string::npos);
+	CHECK(log.find("Cue Scene A, line ") != std::string::npos);
+	CHECK(log.find("Scene started: Akt 1, Scene A") != std::string::npos);
+	CHECK(log.find("Show ended") != std::string::npos);
+}
+
+TEST_CASE("App: several pictures are on the slave at once"){
+	TempDir tmp("render-app");
+	const std::string p = tmp.File("Many_2026");
+	tmp.Write("Many_2026/schema.toml",
+		"[RevyData]\nRevy = \"Many 2026\"\n[Structure]\nakter = 1\n[Structure.Akt1]\nschema = [\"M\"]\n");
+	tmp.Write("Many_2026/scenes/M.ngk",
+		"[Commands]\n"
+		"show pos([25, 50], size([200, 200], red.bmp))\n"
+		"show pos([75, 50], size([200, 200], blue.bmp))\n"
+		"run{\nshow pos([50, 20], green.bmp)\nshow pos([50, 80], red.bmp)\n}\n"
+		"clear\n");
+	SaveBmp(p + "/pictures/red.bmp", 255, 0, 0);
+	SaveBmp(p + "/pictures/blue.bmp", 0, 0, 255);
+	SaveBmp(p + "/pictures/green.bmp", 0, 255, 0);
+	AppRig rig(false);
+	REQUIRE(rig.ok);
+	rig.OpenAndEnter(p);
+	auto images = [&]{ return rig.Perf().GetSlaveWindow().GetImageEntries().size(); };
+	rig.Enter();
+	CHECK(images() == 1);
+	rig.Enter();
+	CHECK(images() == 2);
+	CHECK(rig.HasImage("red.bmp"));
+	CHECK(rig.HasImage("blue.bmp"));
+	rig.Enter();
+	CHECK(images() == 4);
+	rig.Enter();
+	CHECK(images() == 0);
+	rig.Key(SDLK_ESCAPE, SDL_SCANCODE_ESCAPE);
+}

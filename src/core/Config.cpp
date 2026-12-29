@@ -2,8 +2,44 @@
 #include "core/Platform.hpp"
 #include <toml++/toml.hpp>
 #include <fstream>
+#include <cctype>
 
 namespace SatyrAV{
+
+// (2.2.0) Options → Font Colour, as written in config.toml.
+static bool SameColour(const Colour& a, const Colour& b){
+	return a.r == b.r && a.g == b.g && a.b == b.b;
+}
+
+std::string Config::FontColourName(const Colour& c){
+	if(SameColour(c, Colours::WHITE))      return "white";
+	if(SameColour(c, Colours::LIME_GREEN)) return "lime_green";
+	return "orange";
+}
+
+Colour Config::FontColourFromName(const std::string& name){
+	std::string n;
+	for(char ch : name){
+		if(ch == ' ' || ch == '-') ch = '_';
+		n += (char)std::tolower((unsigned char)ch);
+	}
+	if(n == "white")      return Colours::WHITE;
+	if(n == "lime_green" || n == "limegreen" || n == "green") return Colours::LIME_GREEN;
+	return Colours::ORANGE;
+}
+
+Colour UiColours::Accent(){
+	return Config::Instance().fontColour;
+}
+
+Colour UiColours::Plain(){
+	// With a white accent the unselected rows go grey, so the selected one
+	// still stands out.
+	if(SameColour(Config::Instance().fontColour, Colours::WHITE)){
+		return {0xA0, 0xA0, 0xA0, 0xFF};
+	}
+	return Colours::WHITE;
+}
 
 Config& Config::Instance(){
 	static Config instance;
@@ -46,7 +82,10 @@ void Config::Load(const std::string& path){
 		captureEnabled      = tbl["display"]["capture_enabled"].value_or(false);
 		captureDisplayIndex = tbl["display"]["capture_display"].value_or(0);
 		showClock           = tbl["display"]["show_clock"].value_or(false);
+		fontColour          = FontColourFromName(
+			tbl["display"]["font_colour"].value_or(std::string("orange")));
 		showLogEnabled      = tbl["showlog"]["enabled"].value_or(false);
+		perfLogEnabled      = tbl["perflog"]["enabled"].value_or(false);
 		projectsDir    = tbl["paths"]["projects"].value_or(std::string(""));
 		lastProject    = tbl["paths"]["last_project"].value_or(std::string(""));
 		fontsDir       = tbl["paths"]["fonts"].value_or(std::string(""));
@@ -92,9 +131,12 @@ void Config::Save(const std::string& path){
 	out << "slave_windowed = " << (slaveWindowed ? "true" : "false") << "\n";
 	out << "capture_enabled = " << (captureEnabled ? "true" : "false") << "\n";
 	out << "capture_display = " << captureDisplayIndex << "\n";
-	out << "show_clock = " << (showClock ? "true" : "false") << "\n\n";
+	out << "show_clock = " << (showClock ? "true" : "false") << "\n";
+	out << "font_colour = '" << FontColourName(fontColour) << "'\n\n";
 	out << "[showlog]\n";
 	out << "enabled = " << (showLogEnabled ? "true" : "false") << "\n\n";
+	out << "[perflog]\n";
+	out << "enabled = " << (perfLogEnabled ? "true" : "false") << "\n\n";
 	out << "[paths]\n";
 	out << "projects = '" << projectsDir << "'\n";
 	out << "last_project = '" << lastProject << "'\n";

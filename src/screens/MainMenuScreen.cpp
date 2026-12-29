@@ -80,7 +80,7 @@ void MainMenuScreen::Draw(Renderer& r, TextRenderer& text){
 	// Menu options below logo
 	int startY = (int)(screenH * 0.55f);
 	for(int i = 0; i < OPTION_COUNT; i++){
-		Colour c = (i == selectedOption) ? Colours::ORANGE : Colours::WHITE;
+		Colour c = (i == selectedOption) ? UiColours::Accent() : UiColours::Plain();
 		text.DrawTextCentered(renderer, OPTIONS[i], centerX, startY + i * 50, c);
 	}
 

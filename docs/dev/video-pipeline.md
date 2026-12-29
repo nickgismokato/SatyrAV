@@ -115,7 +115,7 @@ The main thread files the request; the decode thread carries it out at the top o
 
 **While paused** (`K`) a seek sets `showFrameWhilePaused`: once the decode thread has the first frame at the new position, `PresentPausedSeekFrame` puts it on the texture and consumes it, so the picture moves at once and holds there. Its sound is already queued in the (unbound) stream and plays on resume.
 
-At end of file the decode thread parks instead of exiting, which is what allows a clip to be rewound after its decoding has finished.
+At end of file the decode thread first sends both decoders an end-of-stream packet and drains the frames they were still holding (a few with hardware decode, up to one per thread with software decode) through the normal path, so the clip plays to its last frame. Then it parks instead of exiting, which is what allows a clip to be rewound after its decoding has finished. A seek resets the decoders and the drain happens again at the next end of file.
 
 ## Threads
 
@@ -127,7 +127,7 @@ Main thread                 Decode thread (one per clip)        SDL audio thread
     zero-copy: GPU copy         (zero-copy: a surface reference;
     otherwise: texture upload    otherwise: pixels in RAM)
   draw, present               wait when the ring is full
-                              park at end of file
+                              end of file: drain decoders, park
 ```
 
 Preloaded clips that have filled their ring use no CPU. Only the playing clip's decode thread does ongoing work.
@@ -150,8 +150,6 @@ In `config.toml`:
 ## Known limitations
 
 - **One video plays at a time.** Several can be preloaded; one is active.
-- **10-bit sources lose their extra depth.** They are kept off the zero-copy path and converted to 8-bit. This has not been tested with a real 10-bit file.
-- **The last frames of a clip are dropped,** because the decoder is not flushed at end of file. A few frames with hardware decode; up to one per decoder thread with software decode.
-- **On the read-back and software paths the video is decoded at the size of the targeted-display rect,** so a shrunk rect lowers the resolution the capture mirror receives. Zero-copy is not affected.
+- **10-bit sources lose their extra depth.** They are kept off the zero-copy path and converted to 8-bit. Software decode is covered by a render test (10-bit and 16-bit); hardware decode of a 10-bit file has not been tried.
 - **The capture mirror still reads the composed frame back through system RAM** every frame. That is separate from video decoding and is the leading suspect for the capture mirror's stutter.
 - **Seeking has no commands yet,** and a seek made while paused shows its picture only on resume.

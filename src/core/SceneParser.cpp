@@ -1,4 +1,5 @@
 #include "core/SceneParser.hpp"
+#include "core/ForLoop.hpp"
 #include "core/OptionKeys.hpp"
 #include "core/Backstage.hpp"
 #include "core/LatexSymbols.hpp"
@@ -146,19 +147,6 @@ static size_t FindMatchingParen(const std::string& s, size_t openPos){
 	for(size_t i = openPos + 1; i < s.size(); i++){
 		if(s[i] == '(') depth++;
 		else if(s[i] == ')'){
-			depth--;
-			if(depth == 0) return i;
-		}
-	}
-	return std::string::npos;
-}
-
-// Find matching bracket
-static size_t FindMatchingBracket(const std::string& s, size_t openPos){
-	int depth = 1;
-	for(size_t i = openPos + 1; i < s.size(); i++){
-		if(s[i] == '[') depth++;
-		else if(s[i] == ']'){
 			depth--;
 			if(depth == 0) return i;
 		}
@@ -1221,7 +1209,8 @@ static Command ParseCommandLine(const std::string& line, int lineNumber,
 // given group name. Used when parsing `group NAME{ … }` blocks so the slave
 // can later clear that group selectively.
 static void TagCommandWithGroup(Command& cmd, const std::string& groupName){
-	cmd.groupName = groupName;
+	// (2.2.0) A group inside a group keeps its own name.
+	if(cmd.groupName.empty()) cmd.groupName = groupName;
 	for(auto& sub : cmd.subCommands){
 		TagCommandWithGroup(sub, groupName);
 	}
@@ -1247,77 +1236,107 @@ static void ExpandLoop(int loopCount, int clearEvery,
 
 // ── Scene file parser ───────────────────────────────────────
 
-// Process one "logical command" starting at allLines[i]. Handles:
-//   - run{ … }       → emits a single Compound
-//   - loop(N[,K]){…} → emits N copies of the body (with optional clears)
-//   - macro NAME     → inlines the macro body
-//   - plain line     → single command or &-compound
+// (2.2.0) What a block body needs to expand `macro NAME`. A macro keeps its
+// source lines and is parsed where it is used, so run{}, loop(){}, group{}
+// and other macros work in its body like anywhere else.
+struct ParseContext{
+	std::unordered_map<std::string, std::vector<SourceLine>> macros;
+	const std::vector<CueNote>& cues;
+	std::vector<Scene::Warning>& warnings;
+	std::vector<std::string> macroStack; // being expanded; a macro can't use itself
+};
+
+static void ProcessLogicalCommand(const std::vector<SourceLine>& lines, size_t& i,
+	const std::string& line, const std::string& comment, ParseContext& ctx,
+	std::vector<Command>& out);
+
+// Parses a block's lines up to its `}` (or the end of the lines). `i` is on
+// the first body line and ends on the `}`. Trailing comments are kept on the
+// rows only for `group{}`, whose lines are ordinary rows.
+static void ParseBody(const std::vector<SourceLine>& lines, size_t& i,
+	bool keepComments, ParseContext& ctx, std::vector<Command>& out){
+	while(i < lines.size()){
+		std::string bodyLine = lines[i].text;
+		std::string bodyComment;
+		auto cp = FindCommentStart(bodyLine);
+		if(cp != std::string::npos){
+			if(keepComments) bodyComment = Trim(bodyLine.substr(cp + 1));
+			bodyLine = bodyLine.substr(0, cp);
+		}
+		bodyLine = Trim(bodyLine);
+		if(IsBlockClose(bodyLine, ctx.cues)) return;
+		if(!bodyLine.empty()) ProcessLogicalCommand(lines, i, bodyLine, bodyComment, ctx, out);
+		i++;
+	}
+}
+
+// Process one "logical command" starting at lines[i]. Handles:
+//   - group NAME{ … } → the body's rows, tagged with the group name
+//   - run{ … }        → emits a single Compound
+//   - loop(N[,K]){…}  → emits N copies of the body (with optional clears)
+//   - macro NAME      → inlines the macro body
+//   - plain line      → single command or &-compound
 // The caller has already stripped comments and trimmed the starting `line`
 // (which is guaranteed non-empty). `comment` is the original trailing `#…`
-// comment for the plain-line case. May advance `i` past body lines.
-// Does NOT recognise `group{…}` — groups exist only at the top level and
-// their body delegates back to this helper.
-static void ProcessLogicalCommand(
-	const std::vector<std::string>& allLines, size_t& i,
-	const std::string& line, const std::string& comment,
-	std::unordered_map<std::string, std::vector<Command>>& macros,
-	const std::vector<CueNote>& cues,
+// comment for the plain-line case. May advance `i` past body lines. Bodies
+// come back here, so the blocks nest.
+static void ProcessLogicalCommand(const std::vector<SourceLine>& lines, size_t& i,
+	const std::string& line, const std::string& comment, ParseContext& ctx,
 	std::vector<Command>& out){
 
-	int lineNumber = (int)i + 1;
+	const int lineNumber = lines[i].number;
+	// The next non-blank line starts with `{`.
+	auto braceFollows = [&]{
+		size_t j = i + 1;
+		while(j < lines.size() && Trim(lines[j].text).empty()) j++;
+		return j < lines.size() && Trim(lines[j].text)[0] == '{';
+	};
+	// Moves `i` to the line with the opening brace.
+	auto toBrace = [&]{
+		if(line.find('{') != std::string::npos) return;
+		do i++; while(Trim(lines[i].text).empty());
+	};
 
-	// ── run{ … } ──────────────────────────────────────────
-	bool isRunBlock = false;
-	if(line.rfind("run", 0) == 0){
-		std::string rest = Trim(line.substr(3));
-		if(rest.empty()){
-			size_t j = i + 1;
-			while(j < allLines.size() && Trim(allLines[j]).empty()) j++;
-			if(j < allLines.size() && !Trim(allLines[j]).empty()
-				&& Trim(allLines[j])[0] == '{'){
-				isRunBlock = true;
-			}
-		} else if(rest[0] == '{'){
-			isRunBlock = true;
+	// ── group NAME{ … } ───────────────────────────────────
+	// Every command inside is tagged with NAME so a later `clear NAME` can
+	// drop the group selectively. The block itself is no runtime entry.
+	if(line.rfind("group ", 0) == 0 || line.rfind("group\t", 0) == 0){
+		const std::string rest = Trim(line.substr(5));
+		const auto bracePos = rest.find('{');
+		const std::string groupName = Trim(rest.substr(0, bracePos));
+		if(!groupName.empty() && (bracePos != std::string::npos || braceFollows())){
+			toBrace();
+			i++;
+			const size_t startCount = out.size();
+			ParseBody(lines, i, true, ctx, out);
+			for(size_t k = startCount; k < out.size(); k++) TagCommandWithGroup(out[k], groupName);
+			return;
 		}
 	}
-	if(isRunBlock){
-		bool foundBrace = (line.find('{') != std::string::npos);
-		if(!foundBrace){
-			i++;
-			while(i < allLines.size() && Trim(allLines[i]).empty()) i++;
-			if(i < allLines.size() && Trim(allLines[i])[0] == '{') foundBrace = true;
-		}
 
-		std::vector<Command> body;
-		if(foundBrace){
+	// ── run{ … } ──────────────────────────────────────────
+	if(line.rfind("run", 0) == 0){
+		const std::string rest = Trim(line.substr(3));
+		if(rest.empty() ? braceFollows() : rest[0] == '{'){
+			toBrace();
 			i++;
-			while(i < allLines.size()){
-				std::string bodyLine = allLines[i];
-				auto cp = FindCommentStart(bodyLine);
-				if(cp != std::string::npos) bodyLine = bodyLine.substr(0, cp);
-				bodyLine = Trim(bodyLine);
-				if(IsBlockClose(bodyLine, cues)) break;
-				if(!bodyLine.empty()){
-					Command inner = ParseCommandLine(bodyLine, (int)i + 1, cues);
-					if(inner.type == CommandType::Compound){
-						for(auto& sub : inner.subCommands){
-							body.push_back(std::move(sub));
-						}
-					} else{
-						body.push_back(std::move(inner));
-					}
+			std::vector<Command> body;
+			ParseBody(lines, i, false, ctx, body);
+
+			Command compound;
+			compound.type = CommandType::Compound;
+			compound.lineNumber = lineNumber;
+			for(auto& inner : body){
+				if(inner.type == CommandType::Compound){
+					for(auto& sub : inner.subCommands)
+						compound.subCommands.push_back(std::move(sub));
+				} else{
+					compound.subCommands.push_back(std::move(inner));
 				}
-				i++;
 			}
+			out.push_back(std::move(compound));
+			return;
 		}
-
-		Command compound;
-		compound.type = CommandType::Compound;
-		compound.lineNumber = lineNumber;
-		compound.subCommands = std::move(body);
-		out.push_back(std::move(compound));
-		return;
 	}
 
 	// ── loop(N[,K]){ … } ──────────────────────────────────
@@ -1338,23 +1357,13 @@ static void ProcessLogicalCommand(
 		bool foundBrace = (line.find('{') != std::string::npos);
 		if(!foundBrace){
 			i++;
-			if(i < allLines.size() && Trim(allLines[i]) == "{") foundBrace = true;
+			if(i < lines.size() && Trim(lines[i].text) == "{") foundBrace = true;
 		}
 
 		std::vector<Command> body;
 		if(foundBrace){
 			i++;
-			while(i < allLines.size()){
-				std::string bodyLine = allLines[i];
-				auto cp = FindCommentStart(bodyLine);
-				if(cp != std::string::npos) bodyLine = bodyLine.substr(0, cp);
-				bodyLine = Trim(bodyLine);
-				if(IsBlockClose(bodyLine, cues)) break;
-				if(!bodyLine.empty()){
-					body.push_back(ParseCommandLine(bodyLine, (int)i + 1, cues));
-				}
-				i++;
-			}
+			ParseBody(lines, i, false, ctx, body);
 		}
 		ExpandLoop(loopCount, clearEvery, body, out);
 		return;
@@ -1362,18 +1371,26 @@ static void ProcessLogicalCommand(
 
 	// ── macro NAME ────────────────────────────────────────
 	if(line.rfind("macro ", 0) == 0 || line.rfind("macro\t", 0) == 0){
-		std::string name = Trim(line.substr(6));
-		auto it = macros.find(name);
-		if(it != macros.end()){
-			for(auto& m : it->second){
-				out.push_back(m);
-			}
+		const std::string name = Trim(line.substr(6));
+		auto it = ctx.macros.find(name);
+		if(it == ctx.macros.end()) return;
+		if(std::find(ctx.macroStack.begin(), ctx.macroStack.end(), name) != ctx.macroStack.end()){
+			Scene::Warning w;
+			w.lineNumber = lineNumber;
+			w.message = "Macro '" + name + "' uses itself (left out)";
+			ctx.warnings.push_back(std::move(w));
+			return;
 		}
+		ctx.macroStack.push_back(name);
+		// Only the brace that ends the macro is missing from its lines, so
+		// this stops at the end of them; a stray `}` is stepped over.
+		for(size_t k = 0; k < it->second.size(); k++) ParseBody(it->second, k, false, ctx, out);
+		ctx.macroStack.pop_back();
 		return;
 	}
 
 	// ── plain line ────────────────────────────────────────
-	Command cmd = ParseCommandLine(line, lineNumber, cues);
+	Command cmd = ParseCommandLine(line, lineNumber, ctx.cues);
 	cmd.comment = comment;
 	out.push_back(std::move(cmd));
 }
@@ -1532,10 +1549,10 @@ Scene SceneParser::ParseFile(const std::string& scenePath){
 
 	// Macros collected from the [Macro] section. Referenced by name from
 	// [Commands] via `macro <Name>`, which expands to the stored body at
-	// parse time. Simple expansion only — no parameters, no nesting.
-	std::unordered_map<std::string, std::vector<Command>> macros;
+	// parse time. No parameters.
+	ParseContext ctx{{}, scene.cueNotes, scene.warnings, {}};
 
-	std::vector<std::string> allLines;
+	std::vector<std::string> fileLines;
 	std::string rawLine;
 	while(std::getline(file, rawLine)){
 		// A file saved on Windows ends each line in CR LF. Read in binary
@@ -1543,10 +1560,10 @@ Scene SceneParser::ParseFile(const std::string& scenePath){
 		// matched (`[Commands]\r`) and the scene came out empty. Strip it,
 		// and a UTF-8 byte-order mark on the first line, on every platform.
 		if(!rawLine.empty() && rawLine.back() == '\r') rawLine.pop_back();
-		if(allLines.empty() && rawLine.rfind("\xEF\xBB\xBF", 0) == 0) rawLine.erase(0, 3);
-		allLines.push_back(rawLine);
+		if(fileLines.empty() && rawLine.rfind("\xEF\xBB\xBF", 0) == 0) rawLine.erase(0, 3);
+		fileLines.push_back(rawLine);
 	}
-	scene.sourceLines = allLines;
+	scene.sourceLines = fileLines;
 
 	// (1.8.4) [Cue] is collected in a pre-pass. A command's `\Name`
 	// reference is only recognised when the name is actually defined, so
@@ -1554,8 +1571,8 @@ Scene SceneParser::ParseFile(const std::string& scenePath){
 	// of whether the author put [Cue] above or below [Commands].
 	{
 		bool inCue = false;
-		for(size_t i = 0; i < allLines.size(); i++){
-			std::string line = allLines[i];
+		for(size_t i = 0; i < fileLines.size(); i++){
+			std::string line = fileLines[i];
 			auto cp = FindCommentStart(line);
 			if(cp != std::string::npos) line = line.substr(0, cp);
 			line = Trim(line);
@@ -1600,9 +1617,13 @@ Scene SceneParser::ParseFile(const std::string& scenePath){
 		}
 	}
 
+	// (2.2.0) for / if / break become plain lines here; each keeps the number
+	// of the line it came from.
+	const std::vector<SourceLine> allLines = ForLoop::Expand(fileLines, scene.warnings);
+
 	for(size_t i = 0; i < allLines.size(); i++){
-		std::string line = allLines[i];
-		int lineNumber = (int)i + 1;
+		std::string line = allLines[i].text;
+		int lineNumber = allLines[i].number;
 
 		auto commentPos = (currentSection == Section::Options)
 			? FindOptionCommentStart(line) : FindCommentStart(line);
@@ -1658,7 +1679,7 @@ Scene SceneParser::ParseFile(const std::string& scenePath){
 				std::string val = Trim(line.substr(eq + 1));
 				if(!val.empty() && val.front() == '[' && val.find(']') == std::string::npos){
 					while(i + 1 < allLines.size()){
-						std::string more = allLines[++i];
+						std::string more = allLines[++i].text;
 						auto cp = FindCommentStart(more);
 						if(cp != std::string::npos) more = more.substr(0, cp);
 						more = Trim(more);
@@ -1784,8 +1805,7 @@ Scene SceneParser::ParseFile(const std::string& scenePath){
 				//       command...
 				//   }
 				// The name is any non-whitespace identifier before `{`. Body
-				// lines are each parsed through ParseCommandLine — no nested
-				// macros, loops, or run{} are supported (simple expansion).
+				// lines are kept and parsed at each `macro NAME`.
 				std::string header = line;
 				std::string name;
 				auto bracePos = header.find('{');
@@ -1800,35 +1820,36 @@ Scene SceneParser::ParseFile(const std::string& scenePath){
 				bool foundBrace = (bracePos != std::string::npos);
 				if(!foundBrace){
 					size_t j = i + 1;
-					while(j < allLines.size() && Trim(allLines[j]).empty()) j++;
-					if(j < allLines.size() && Trim(allLines[j])[0] == '{'){
+					while(j < allLines.size() && Trim(allLines[j].text).empty()) j++;
+					if(j < allLines.size() && Trim(allLines[j].text)[0] == '{'){
 						i = j;
 						foundBrace = true;
 					}
 				}
 				if(!foundBrace) break;
 
-				std::vector<Command> body;
+				// (2.2.0) The lines up to the macro's own `}`; the blocks in
+				// between bring their own.
+				std::vector<SourceLine> body;
+				int depth = 0;
 				i++;
 				while(i < allLines.size()){
-					std::string bodyLine = allLines[i];
+					std::string bodyLine = allLines[i].text;
 					auto cp = FindCommentStart(bodyLine);
 					if(cp != std::string::npos) bodyLine = bodyLine.substr(0, cp);
 					bodyLine = Trim(bodyLine);
-					if(IsBlockClose(bodyLine, scene.cueNotes)) break;
-					if(!bodyLine.empty()){
-						body.push_back(ParseCommandLine(bodyLine, (int)i + 1,
-							scene.cueNotes));
-					}
+					if(depth == 0 && IsBlockClose(bodyLine, scene.cueNotes)) break;
+					depth = std::max(0, depth + ForLoop::BraceStep(bodyLine));
+					body.push_back(allLines[i]);
 					i++;
 				}
-				macros[name] = std::move(body);
+				ctx.macros[name] = std::move(body);
 				break;
 			}
 			case Section::Animation:{
 				// (2.1.0) `Name{` … `}` (or the brace on the next line), with
 				// `key = value` lines inside. See ParseAnimationBlock.
-				const int headerLine = (int)i + 1;
+				const int headerLine = allLines[i].number;
 				std::string header = line;
 				auto bracePos = header.find('{');
 				std::string name = Trim(bracePos != std::string::npos
@@ -1836,9 +1857,9 @@ Scene SceneParser::ParseFile(const std::string& scenePath){
 				bool foundBrace = (bracePos != std::string::npos);
 				if(!foundBrace){
 					size_t j = i + 1;
-					while(j < allLines.size() && Trim(allLines[j]).empty()) j++;
-					if(j < allLines.size() && !Trim(allLines[j]).empty()
-						&& Trim(allLines[j])[0] == '{'){
+					while(j < allLines.size() && Trim(allLines[j].text).empty()) j++;
+					if(j < allLines.size() && !Trim(allLines[j].text).empty()
+						&& Trim(allLines[j].text)[0] == '{'){
 						i = j;
 						foundBrace = true;
 					}
@@ -1853,87 +1874,20 @@ Scene SceneParser::ParseFile(const std::string& scenePath){
 				std::vector<std::pair<int, std::string>> body;
 				i++;
 				while(i < allLines.size()){
-					std::string bodyLine = allLines[i];
+					std::string bodyLine = allLines[i].text;
 					auto cp = FindCommentStart(bodyLine);
 					if(cp != std::string::npos) bodyLine = bodyLine.substr(0, cp);
 					bodyLine = Trim(bodyLine);
 					if(bodyLine == "}") break;
-					if(!bodyLine.empty()) body.emplace_back((int)i + 1, bodyLine);
+					if(!bodyLine.empty()) body.emplace_back(allLines[i].number, bodyLine);
 					i++;
 				}
 				ParseAnimationBlock(scene, name, headerLine, body);
 				break;
 			}
-			case Section::Commands:{
-				// Detect `group NAME{ … }` block form. Every command inside
-				// the body is tagged with NAME so later `clear NAME` can drop
-				// this group selectively. The block itself produces no runtime
-				// entry — its body is flattened directly into scene.commands.
-				bool isGroupBlock = false;
-				std::string groupName;
-				if(line.rfind("group ", 0) == 0 || line.rfind("group\t", 0) == 0){
-					std::string rest = Trim(line.substr(5));
-					auto bracePos = rest.find('{');
-					if(bracePos != std::string::npos){
-						groupName = Trim(rest.substr(0, bracePos));
-						if(!groupName.empty()) isGroupBlock = true;
-					} else if(!rest.empty()){
-						// Name on this line, brace on next non-blank.
-						size_t j = i + 1;
-						while(j < allLines.size() && Trim(allLines[j]).empty()) j++;
-						if(j < allLines.size() && Trim(allLines[j])[0] == '{'){
-							groupName = rest;
-							isGroupBlock = true;
-						}
-					}
-				}
-				if(isGroupBlock){
-					// Find opening brace on this line or next non-blank.
-					bool foundBrace = (line.find('{') != std::string::npos);
-					if(!foundBrace){
-						i++;
-						while(i < allLines.size() && Trim(allLines[i]).empty()) i++;
-						if(i < allLines.size() && Trim(allLines[i])[0] == '{') foundBrace = true;
-					}
-					if(foundBrace){
-						// Record how many commands existed before the body so we
-						// can tag just the freshly added ones afterwards. This
-						// delegates to ProcessLogicalCommand so every construct
-						// supported at the top level (run{}, loop(){}, macro,
-						// plain) is also supported inside `group{}`.
-						size_t startCount = scene.commands.size();
-						i++;
-						while(i < allLines.size()){
-							std::string bodyLine = allLines[i];
-							auto cp = FindCommentStart(bodyLine);
-							std::string bodyComment;
-							if(cp != std::string::npos){
-								bodyComment = Trim(bodyLine.substr(cp + 1));
-								bodyLine = bodyLine.substr(0, cp);
-							}
-							bodyLine = Trim(bodyLine);
-							if(IsBlockClose(bodyLine, scene.cueNotes)) break;
-							if(!bodyLine.empty()){
-								ProcessLogicalCommand(allLines, i, bodyLine,
-									bodyComment, macros, scene.cueNotes, scene.commands);
-							}
-							i++;
-						}
-						// Tag every command added during the body with the
-						// group name (recurses into sub-commands of Compounds).
-						for(size_t k = startCount; k < scene.commands.size(); k++){
-							TagCommandWithGroup(scene.commands[k], groupName);
-						}
-					}
-					break;
-				}
-
-				// All other top-level command forms — run{}, loop(){}, macro,
-				// plain — share one helper with the group-body loop above.
-				ProcessLogicalCommand(allLines, i, line, comment, macros,
-					scene.cueNotes, scene.commands);
+			case Section::Commands:
+				ProcessLogicalCommand(allLines, i, line, comment, ctx, scene.commands);
 				break;
-			}
 			default: break;
 		}
 	}
@@ -2042,12 +1996,6 @@ Scene SceneParser::ParseFile(const std::string& scenePath){
 
 Command SceneParser::ParseCommand(const std::string& line, int lineNumber){
 	return ParseSingleCommand(line, lineNumber);
-}
-
-std::vector<Command> SceneParser::ParseLoop(
-	const std::vector<std::string>& lines, size_t& index, int lineNumber){
-	(void)lines; (void)index; (void)lineNumber;
-	return {};
 }
 
 } // namespace SatyrAV

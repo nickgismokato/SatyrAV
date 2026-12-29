@@ -9,9 +9,9 @@ Two kinds of documents live here: **how-to guides** for the people who write and
 | [First time](howto/firstime.md) | From a new project to a running show, step by step |
 | [Scene files](howto/scene.md) | Every command and section of a `.ngk`, in tables by what it does, with examples |
 | [Controls](howto/controls.md) | Every key, the popups, the project scanner |
-| [Projects](howto/project.md) | Folders, file names, `schema.toml`, akter and scenes |
+| [Projects](howto/project.md) | Folders, file names, importing manuscripts, `schema.toml`, akter and scenes |
 | [Options](howto/options.md) | Every option in scenes, `schema.toml` and the Options screen |
-| [How a show fits together](howto/structure.md) | How SatyrAV loads a show, what you're free to do, the show log and subtitles |
+| [How a show fits together](howto/structure.md) | How SatyrAV loads a show, what you're free to do, the show log and subtitles, the performance log |
 
 ## For developers
 

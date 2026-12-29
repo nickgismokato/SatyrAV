@@ -27,11 +27,24 @@ MatRevy_2026/
 ├── movies/              .mp4 .mkv .webm .avi .mov
 ├── sound/               .mp3 .wav …
 ├── fonts/               .ttf .otf for this project (or font/)
+├── texfiles/            manuscripts (.tex) to import as scenes
 ├── fix-it/              made by SatyrAV: lines marked with O
-└── showlog/             made by SatyrAV: show logs and subtitles
+├── showlog/             made by SatyrAV: show logs and subtitles
+└── perflog/             made by SatyrAV: performance logs
 ```
 
-`fix-it/` is made when the project is opened, `showlog/` only by a show with *Show Log & Subtitles* on. Everything else is yours to make.
+`texfiles/` and `fix-it/` are made when the project is opened, `showlog/` only by a show with *Show Log & Subtitles* on, `perflog/` only by a show with *Performance Log* on. Everything else is yours to make.
+
+## Importing manuscripts
+
+Put the revy's `.tex` files in the project's `texfiles/` folder, open the project, and press `H`, then `T`. Each file becomes a scene in `scenes/`, named after its `\title` without spaces (`Bomber på Cafeen?` is `BomberpåCafeen.ngk`):
+
+- **Songs:** every line becomes a `text` cue, with a `clearText` between each `\sings`, and never more than two lines on screen: a long verse gets a `clearText` after every two lines. Stage directions (`\scene`, and long text in brackets) become comments, so the audience never sees them. Read the song through afterwards.
+- **Sketches:** no cues; write them yourself.
+- **Both:** a `[Backstage]` section with the title, the time from `\eta` and the actors from `\role`. An *Instruktør* is left out; a role described as *Ninja* goes under `Ninjas`.
+- **Missing:** no title is `No title found`, no readable time is `69m0s`. The log says what was missing in which file.
+
+Nothing is ever overwritten. If the scene exists, the new one gets the date (`Titel_2026-12-01.ngk`); so does a second manuscript with the same `\title`, so check the titles. You can then compare and pick. If nothing has changed, nothing is written. New scenes are not in the show until you add them to an akt in `schema.toml`.
 
 ## Files and names
 

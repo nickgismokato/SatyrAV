@@ -9,6 +9,9 @@
 #include <random>
 #include <functional>
 #include "core/Platform.hpp"
+#include "core/PerfLog.hpp"
+#include "render/SystemInfo.hpp"
+#include <chrono>
 
 namespace SatyrAV{
 
@@ -78,6 +81,8 @@ void PerformanceScreen::SetProject(const ProjectData& project){
 	fontFileCache.clear();
 	targetedDisplay = project.schema.targetedDisplay;
 
+	// (2.2.0) And the folder the TeX import reads, for older projects.
+	Platform::EnsureDirectoryExists(projectBasePath + "/texfiles");
 	// (2.0.1) The fix-it folder for the `O` mark-line log. Opening a
 	// project only makes the folder; the day's file waits for a mark.
 	if(!MarkLog::EnsureFolder(projectBasePath)){
@@ -165,9 +170,11 @@ void PerformanceScreen::HandleInput(InputAction action){
 			if(media.IsSoundPlaying(full)){
 				media.StopAudio(full);
 				lastCommandStr = "F" + std::to_string(num) + ": stop " + fname;
+				Perf::Event(lastCommandStr);
 			} else{
 				media.PlayAudio(full);
 				lastCommandStr = "F" + std::to_string(num) + ": play " + fname;
+				Perf::Event(lastCommandStr);
 			}
 			lastCommandPath = full;
 			LogEvent(lastCommandStr);
@@ -189,6 +196,12 @@ void PerformanceScreen::Update(float dt){
 }
 
 void PerformanceScreen::Draw(Renderer& r, TextRenderer& text){
+	DrawMaster(r, text);
+	DrawSlave(r, text);
+}
+
+void PerformanceScreen::DrawMaster(Renderer& r, TextRenderer& text){
+	Perf::Scope perf(Perf::Stage::MasterDraw);
 	r.ClearMaster(Colours::BACKGROUND);
 
 	masterUI.DrawHeader(r, text, engine);
@@ -196,7 +209,7 @@ void PerformanceScreen::Draw(Renderer& r, TextRenderer& text){
 	auto* renderer = r.GetMaster();
 	std::string title = engine.GetRevyName();
 	text.DrawTextCentered(renderer, title,
-		r.GetMasterWidth() / 2, 68, Colours::ORANGE);
+		r.GetMasterWidth() / 2, 68, UiColours::Accent());
 
 	masterUI.DrawNavigator(r, text, engine,
 		primedAkt, primedScene, primedCmd, activeColumn);
@@ -215,7 +228,7 @@ void PerformanceScreen::Draw(Renderer& r, TextRenderer& text){
 			r.GetMasterWidth() / 2, statusY, Colours::LIME_GREEN);
 	} else if(awaitingFirstCommand){
 		text.DrawTextCentered(renderer, "Scene ready — Press ENTER to begin",
-			r.GetMasterWidth() / 2, statusY, Colours::ORANGE);
+			r.GetMasterWidth() / 2, statusY, UiColours::Accent());
 	}
 
 	// (2.0.1) Confirmation for an `O` mark, just above the status line so
@@ -225,7 +238,9 @@ void PerformanceScreen::Draw(Renderer& r, TextRenderer& text){
 			r.GetMasterWidth() / 2, statusY - 28,
 			markStatusOk ? Colours::LIME_GREEN : Colours::ORANGE);
 	}
+}
 
+void PerformanceScreen::DrawSlave(Renderer& r, TextRenderer& text){
 	// Slave display — text always on top of media.
 	// All content layers render into the offscreen targeted-display texture,
 	// which is then composited into the physical slave (with the area outside
@@ -263,12 +278,14 @@ void PerformanceScreen::Draw(Renderer& r, TextRenderer& text){
 			// CompositeTargetedDisplay so the recording is clean of the
 			// letterbox/rotation transform.
 			r.UpdateCaptureFromSlaveTarget();
+			Perf::Scope perf(Perf::Stage::SlaveComposite);
 			r.CompositeTargetedDisplay(targetedDisplay);
 		} else{
 			// Fallback: draw straight to slave if target creation failed.
 			slaveUI.Update(r, media, deltaTime);
 			slaveUI.DrawText(r, text);
 		}
+		Perf::Scope perf(Perf::Stage::PresentSlave);
 		r.PresentSlave();
 	}
 }
@@ -297,7 +314,6 @@ void PerformanceScreen::NavigateRight(){
 
 void PerformanceScreen::ApplySceneOptionsCascade(){
 	auto& tr = app->GetTextRenderer();
-	auto& cfg = Config::Instance();
 	tr.SetSlaveFontSize(engine.GetEffectiveFontSize());
 	// (2.1.0) Scene TextOutline / DisableTextOutline, else the project's.
 	tr.outlineThickness = engine.GetEffectiveTextOutline();
@@ -337,6 +353,18 @@ void PerformanceScreen::ApplySceneOptionsCascade(){
 void PerformanceScreen::PreloadForCurrentScene(){
 	auto* slaveR = app->GetRenderer().GetSlave();
 	if(!slaveR) return;
+	// (2.2.0) A preload is often what a spike lines up with.
+	const uint64_t perfStart = Perf::NowNs();
+	Perf::Event("Preload started");
+	struct Done{
+		uint64_t start;
+		~Done(){
+			char buf[64];
+			std::snprintf(buf, sizeof(buf), "Preload finished (%.0f ms)",
+				(double)(Perf::NowNs() - start) / 1e6);
+			Perf::Event(buf);
+		}
+	} perfDone{perfStart};
 
 	int aktIdx = primedAkt;
 	int sceneIdx = primedScene;
@@ -416,12 +444,12 @@ void PerformanceScreen::PreloadForCurrentScene(){
 	if(sceneIdx > 0){
 		CollectVideoPaths(engine.GetScene(aktIdx, sceneIdx - 1), videoPriority);
 	}
-	// Video decode output is sized to the targeted rect so decode cost
-	// scales with what's actually visible, not the physical projector.
-	int tw = targetedDisplay.width  > 0 ? targetedDisplay.width
-		: app->GetRenderer().GetCanvasWidth();
-	int th = targetedDisplay.height > 0 ? targetedDisplay.height
-		: app->GetRenderer().GetCanvasHeight();
+	// (2.2.0) Decode output is the canvas size, not the targeted rect's.
+	// Sized to a shrunk rect, the fall-back paths gave a low-resolution
+	// picture that the capture mirror then stretched back up. The rect is
+	// applied when the frame is drawn.
+	const int tw = app->GetRenderer().GetCanvasWidth();
+	const int th = app->GetRenderer().GetCanvasHeight();
 	media.PreloadVideosForScenes(videoPriority, slaveR, tw, th);
 }
 
@@ -534,6 +562,11 @@ void PerformanceScreen::ExecuteCommand(){
 	EnterSceneForLog(primedAkt, primedScene);
 	engine.SetCommandIndex(primedCmd);
 	engine.ExecuteCurrentCommand();
+	if(Perf::On()){
+		const Command* c = engine.GetCurrentCommand();
+		Perf::Cue(logSceneLabel + ", line " + std::to_string(c ? c->lineNumber : 0)
+			+ ": " + lastCommandStr);
+	}
 
 	// (2.0.1) Remember what just ran, for the `O` mark-line log. Copied,
 	// so a later U reload cannot change what a mark points at.
@@ -749,6 +782,7 @@ void PerformanceScreen::StartShowIfNeeded(){
 
 	const ShowTime t = CurrentShowTime();
 	const std::string& revy = engine.GetRevyName();
+	StartPerfLog(t.local);
 	std::string base;
 	if(!Config::Instance().showLogEnabled){
 		// The stopwatches still run; only the files are left out.
@@ -793,6 +827,7 @@ void PerformanceScreen::EnterSceneForLog(int aktIdx, int sceneIdx){
 		OpenActSubtitles(aktIdx);
 	}
 	LogEvent("started scene");
+	Perf::Event("Scene started: " + logAktLabel + ", " + logSceneLabel);
 }
 
 // Each act gets its own .srt / .ass, timed from the act's first cue,
@@ -884,8 +919,75 @@ void PerformanceScreen::LogEvent(const std::string& event){
 	showLog.Write(CurrentShowTime(), logAktLabel, logSceneLabel, event);
 }
 
+// (2.2.0) The performance log, when Options has it on. Its files open with
+// the show, like the show log, and close with it.
+void PerformanceScreen::StartPerfLog(const std::tm& date){
+	if(!Config::Instance().perfLogEnabled) return;
+	auto& r = app->GetRenderer();
+	auto& cfg = Config::Instance();
+	Perf::Setup setup;
+	setup.projectPath = projectBasePath;
+	setup.revyName = engine.GetRevyName();
+	setup.date = date;
+	setup.refreshHz = SystemInfo::SlaveRefreshHz(r);
+	setup.header = SystemInfo::Describe(r);
+	setup.header.push_back("Project: " + engine.GetRevyName() + " (" + projectBasePath + ")");
+	setup.header.push_back("Slave: " + std::to_string(r.GetSlaveWidth()) + "x"
+		+ std::to_string(r.GetSlaveHeight()) + " on display " + std::to_string(cfg.slaveDisplayIndex)
+		+ (cfg.slaveWindowed ? " (windowed)" : "") + ", canvas "
+		+ std::to_string(r.GetCanvasWidth()) + "x" + std::to_string(r.GetCanvasHeight()));
+	setup.header.push_back("TargetedDisplay: " + std::to_string(targetedDisplay.width) + "x"
+		+ std::to_string(targetedDisplay.height) + " at " + std::to_string(targetedDisplay.centerX)
+		+ "," + std::to_string(targetedDisplay.centerY) + ", rotated "
+		+ std::to_string((int)targetedDisplay.rotation) + " deg");
+	setup.header.push_back(std::string("Capture mirror: ") + (r.HasCapture()
+		? "on, display " + std::to_string(cfg.captureDisplayIndex) : std::string("off")));
+	setup.header.push_back(std::string("Config: zero-copy ") + (cfg.videoZeroCopy ? "allowed" : "off")
+		+ ", preload budget " + std::to_string(cfg.videoPreloadBudgetMB) + " MB / "
+		+ std::to_string(cfg.videoPreloadMaxSeconds) + " s, audio device "
+		+ (cfg.audioDeviceName.empty() ? std::string("system default") : cfg.audioDeviceName));
+
+	// Process CPU is a total; the sampler turns it into a share of the
+	// machine over the last second.
+	struct CpuClock{ double cpu = -1; uint64_t wall = 0; };
+	auto last = std::make_shared<CpuClock>();
+	last->cpu = Platform::ProcessCpuSeconds();
+	last->wall = Perf::NowNs();
+	const int cores = std::max(1, SDL_GetNumLogicalCPUCores());
+	setup.sampler = [this, last, cores](Perf::Sample& s){
+		auto& rr = app->GetRenderer();
+		s.ramBytes = Platform::ProcessMemoryBytes();
+		const double cpu = Platform::ProcessCpuSeconds();
+		const uint64_t wall = Perf::NowNs();
+		if(cpu >= 0 && last->cpu >= 0 && wall > last->wall)
+			s.cpuPercent = (cpu - last->cpu) / ((double)(wall - last->wall) / 1e9) / cores * 100.0;
+		last->cpu = cpu;
+		last->wall = wall;
+		int64_t used = 0, budget = 0;
+		if(SystemInfo::GpuMemory(rr.GetSlave(), used, budget)){
+			s.vramUsed = used;
+			s.vramBudget = budget;
+		}
+		media.PerfSample(s);
+		s.cacheBytes = (int64_t)cache.GetTotalSize();
+		// Pictures, video buffers, the slave canvas, and the capture copy.
+		const int64_t canvas = (int64_t)rr.GetCanvasWidth() * rr.GetCanvasHeight() * 4;
+		s.textureEstimate = s.cacheBytes + std::max<int64_t>(0, s.preloadBytes)
+			+ canvas * (rr.HasCapture() ? 2 : 1);
+	};
+
+	std::string base;
+	if(Perf::Start(setup, &base)){
+		Logger::Instance().Infof("Performance log: %s.csv / .log", base.c_str());
+	} else{
+		Logger::Instance().Warnf("Could not create the performance log in %s",
+			Perf::FolderFor(projectBasePath).c_str());
+	}
+}
+
 void PerformanceScreen::EndShow(){
 	if(!showStarted) return;
+	Perf::Stop();
 	if(logAkt >= 0){
 		LogEvent("ended scene (" + ShowLog::FormatDuration(SecondsSince(sceneStartTicks)) + ")");
 		actSubs.Close(SecondsSince(actStartTicks));
@@ -930,6 +1032,7 @@ void PerformanceScreen::ClearScreen(){
 	StopAllAnimations(true);
 	slaveUI.ClearAll();
 	lastCommandStr = "BACKSPACE: clear screen";
+	Perf::Event(lastCommandStr);
 	Logger::Instance().Infof("Screen cleared (BACKSPACE)");
 	LogEvent(lastCommandStr);
 }
@@ -1267,10 +1370,9 @@ void PerformanceScreen::DispatchSlaveCommand(const Command& cmd){
 
 			if(ext == ".mp4" || ext == ".avi" || ext == ".mkv" ||
 				ext == ".webm" || ext == ".mov"){
-				int tw = targetedDisplay.width  > 0 ? targetedDisplay.width
-					: app->GetRenderer().GetCanvasWidth();
-				int th = targetedDisplay.height > 0 ? targetedDisplay.height
-					: app->GetRenderer().GetCanvasHeight();
+				// (2.2.0) Canvas size, as for preloading (see above).
+				const int tw = app->GetRenderer().GetCanvasWidth();
+				const int th = app->GetRenderer().GetCanvasHeight();
 				// (1.6.6) Forward the parsed fade-in / fade-out spec from
 				// `play file.mp4 IN, OUT`. 0/0 is the default and matches
 				// the pre-1.6.6 behaviour exactly.

@@ -1,4 +1,5 @@
 #include "render/Renderer.hpp"
+#include "core/PerfLog.hpp"
 #include "core/Logger.hpp"
 #include <cstdio>
 
@@ -253,6 +254,7 @@ void Renderer::DrawRect(SDL_Renderer* r, int x, int y, int w, int h, Colour c, b
 	// (2.0.0) SDL3's 2D render API is float-based; SDL_Rect is only used
 	// for integer things like display bounds and texture-update regions.
 	SDL_FRect rect = {(float)x, (float)y, (float)w, (float)h};
+	Perf::Count(Perf::Counter::DrawCalls);
 	if(filled) SDL_RenderFillRect(r, &rect);
 	else       SDL_RenderRect(r, &rect);
 }
@@ -404,9 +406,11 @@ void Renderer::CompositeTargetedDisplay(const TargetedDisplay& t){
 	SDL_FRect dst = {(float)(cx - dstW / 2), (float)(cy - dstH / 2),
 	                 (float)dstW, (float)dstH};
 	if(rot != 0.0){
+		Perf::Count(Perf::Counter::DrawCalls);
 		SDL_RenderTextureRotated(slaveRenderer, slaveTarget, nullptr, &dst,
 			rot, nullptr, SDL_FLIP_NONE);
 	} else{
+		Perf::Count(Perf::Counter::DrawCalls);
 		SDL_RenderTexture(slaveRenderer, slaveTarget, nullptr, &dst);
 	}
 }
@@ -585,9 +589,13 @@ void Renderer::UpdateCaptureFromSlaveTarget(){
 	// (2.0.0) SDL3's SDL_RenderReadPixels allocates and returns a surface
 	// instead of filling a caller-supplied buffer, so the CPU staging
 	// vector this used to need is gone.
-	SDL_SetRenderTarget(slaveRenderer, slaveTarget);
-	SDL_Surface* shot = SDL_RenderReadPixels(slaveRenderer, nullptr);
-	SDL_SetRenderTarget(slaveRenderer, nullptr);
+	SDL_Surface* shot = nullptr;
+	{
+		Perf::Scope perf(Perf::Stage::CaptureReadback);
+		SDL_SetRenderTarget(slaveRenderer, slaveTarget);
+		shot = SDL_RenderReadPixels(slaveRenderer, nullptr);
+		SDL_SetRenderTarget(slaveRenderer, nullptr);
+	}
 	if(!shot){
 		Logger::Instance().Errorf("Capture: RenderReadPixels failed: %s",
 			SDL_GetError());
@@ -599,6 +607,7 @@ void Renderer::UpdateCaptureFromSlaveTarget(){
 	SDL_Surface* src       = shot;
 	SDL_Surface* converted = nullptr;
 	if(shot->format != SDL_PIXELFORMAT_ARGB8888){
+		Perf::Scope perf(Perf::Stage::CaptureConvert);
 		converted = SDL_ConvertSurface(shot, SDL_PIXELFORMAT_ARGB8888);
 		if(!converted){
 			Logger::Instance().Errorf("Capture: surface convert failed: %s",
@@ -610,6 +619,7 @@ void Renderer::UpdateCaptureFromSlaveTarget(){
 	}
 
 	// CPU→GPU upload onto the capture renderer's streaming texture.
+	Perf::Scope perfUpload(Perf::Stage::CaptureUpload);
 	if(SDL_UpdateTexture(captureTexture, nullptr, src->pixels, src->pitch)){
 		captureTextureReady = true;
 	}
@@ -626,6 +636,7 @@ void Renderer::PresentCapture(){
 	if(captureTexture && captureTextureReady){
 		// Logical size matches the texture, so a null-dst copy fills the
 		// logical frame. SDL handles scaling to the physical window.
+		Perf::Count(Perf::Counter::DrawCalls);
 		SDL_RenderTexture(captureRenderer, captureTexture, nullptr, nullptr);
 	}
 	SDL_RenderPresent(captureRenderer);

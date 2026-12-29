@@ -22,6 +22,7 @@ void OptionsScreen::OnEnter(){
 	audioDeviceDropdown.Close();
 	showClockDropdown.Close();
 	showLogDropdown.Close();
+	perfLogDropdown.Close();
 
 	fontColourDropdown.label = "Font Colour";
 	fontColourDropdown.SetOptions({"Orange", "White", "Lime Green"});
@@ -55,6 +56,9 @@ void OptionsScreen::OnEnter(){
 	// Show log and per-act subtitles, for recorded shows.
 	showLogDropdown.label = "Show Log & Subtitles";
 	showLogDropdown.SetOptions({"Off", "On"});
+	// (2.2.0)
+	perfLogDropdown.label = "Performance Log";
+	perfLogDropdown.SetOptions({"Off", "On"});
 
 	// Load current values
 	auto& config = Config::Instance();
@@ -64,6 +68,7 @@ void OptionsScreen::OnEnter(){
 	slaveModeDropdown.SetSelectedIndex(config.slaveWindowed ? 1 : 0);
 	showClockDropdown.SetSelectedIndex(config.showClock ? 1 : 0);
 	showLogDropdown.SetSelectedIndex(config.showLogEnabled ? 1 : 0);
+	perfLogDropdown.SetSelectedIndex(config.perfLogEnabled ? 1 : 0);
 
 	PopulateCaptureOptions();
 
@@ -92,12 +97,10 @@ void OptionsScreen::OnEnter(){
 	audioDeviceDropdown.SetSelectedIndex(audioOpt);
 
 	// Set font colour dropdown to match saved config
-	if(config.fontColour.r == Colours::WHITE.r && config.fontColour.g == Colours::WHITE.g){
-		fontColourDropdown.SetSelectedIndex(1);
-	} else if(config.fontColour.r == Colours::LIME_GREEN.r && config.fontColour.g == Colours::LIME_GREEN.g){
-		fontColourDropdown.SetSelectedIndex(2);
-	} else{
-		fontColourDropdown.SetSelectedIndex(0); // Orange default
+	{
+		const std::string name = Config::FontColourName(config.fontColour);
+		fontColourDropdown.SetSelectedIndex(
+			name == "white" ? 1 : name == "lime_green" ? 2 : 0); // Orange default
 	}
 
 	UpdateFocus();
@@ -242,6 +245,7 @@ void OptionsScreen::HandleInput(InputAction action){
 	if(focusedField == 6) activeDropdown = &audioDeviceDropdown;
 	if(focusedField == 7) activeDropdown = &showClockDropdown;
 	if(focusedField == 8) activeDropdown = &showLogDropdown;
+	if(focusedField == 9) activeDropdown = &perfLogDropdown;
 
 	if(activeDropdown && activeDropdown->IsExpanded()){
 		switch(action){
@@ -279,7 +283,8 @@ void OptionsScreen::HandleInput(InputAction action){
 		captureDropdown.Close();
 		audioDeviceDropdown.Close();
 		showClockDropdown.Close();
-	showLogDropdown.Close();
+		showLogDropdown.Close();
+		perfLogDropdown.Close();
 		UpdateFocus();
 	} else if(action == InputAction::NavDown || action == InputAction::Tab){
 		focusedField = (focusedField + 1) % FIELD_COUNT;
@@ -289,7 +294,8 @@ void OptionsScreen::HandleInput(InputAction action){
 		captureDropdown.Close();
 		audioDeviceDropdown.Close();
 		showClockDropdown.Close();
-	showLogDropdown.Close();
+		showLogDropdown.Close();
+		perfLogDropdown.Close();
 		UpdateFocus();
 	}
 }
@@ -304,6 +310,7 @@ void OptionsScreen::UpdateFocus(){
 	audioDeviceDropdown.focused = (focusedField == 6);
 	showClockDropdown.focused   = (focusedField == 7);
 	showLogDropdown.focused     = (focusedField == 8);
+	perfLogDropdown.focused     = (focusedField == 9);
 
 	bool needsText = (focusedField == 1 || focusedField == 2);
 	app->GetInput().SetTextInputMode(needsText);
@@ -344,6 +351,7 @@ void OptionsScreen::SaveConfig(){
 
 	config.showClock = (showClockDropdown.GetSelectedIndex() == 1);
 	config.showLogEnabled = (showLogDropdown.GetSelectedIndex() == 1);
+	config.perfLogEnabled = (perfLogDropdown.GetSelectedIndex() == 1);
 
 	config.Save();
 
@@ -380,10 +388,10 @@ void OptionsScreen::Draw(Renderer& r, TextRenderer& text){
 
 	int fieldW = 400;
 	int fieldX = centerX - fieldW / 2;
-	int y = 80;
-	// 62 per row, so ten rows and Save still fit on a 720-high master
+	int y = 70;
+	// 57 per row, so eleven rows and Save still fit on a 720-high master
 	// (a dropdown is about 52 high).
-	const int rowH = 62;
+	const int rowH = 57;
 
 	fontColourDropdown.x = fieldX; fontColourDropdown.y = y;
 	fontColourDropdown.w = fieldW;
@@ -400,10 +408,10 @@ void OptionsScreen::Draw(Renderer& r, TextRenderer& text){
 	projectsDirField.Draw(r, text);
 	if(!folderPickStatus.empty()){
 		text.DrawText(renderer, folderPickStatus,
-			fieldX + fieldW + 10, y + 10, Colours::ORANGE);
+			fieldX + fieldW + 10, y + 10, UiColours::Accent());
 	} else if(focusedField == 2){
 		text.DrawText(renderer, "ENTER: Browse...",
-			fieldX + fieldW + 10, y + 10, Colours::ORANGE);
+			fieldX + fieldW + 10, y + 10, UiColours::Accent());
 	}
 
 	y += rowH;
@@ -452,7 +460,7 @@ void OptionsScreen::Draw(Renderer& r, TextRenderer& text){
 	// still saves; we just tell the user it's dormant right now.
 	if(slaveModeDropdown.GetSelectedIndex() == 1){
 		text.DrawText(renderer, "(ignored in windowed mode)",
-			fieldX + fieldW + 10, y + 10, Colours::ORANGE);
+			fieldX + fieldW + 10, y + 10, UiColours::Accent());
 	}
 
 	y += rowH;
@@ -471,7 +479,12 @@ void OptionsScreen::Draw(Renderer& r, TextRenderer& text){
 	showLogDropdown.Draw(r, text);
 
 	y += rowH;
-	Colour btnC = (focusedField == FIELD_COUNT - 1) ? Colours::ORANGE : Colours::WHITE;
+	perfLogDropdown.x = fieldX; perfLogDropdown.y = y;
+	perfLogDropdown.w = fieldW;
+	perfLogDropdown.Draw(r, text);
+
+	y += rowH;
+	Colour btnC = (focusedField == FIELD_COUNT - 1) ? UiColours::Accent() : UiColours::Plain();
 	text.DrawTextCentered(renderer, "[ Save ]", centerX, y, btnC);
 
 	// Draw dropdown overlays on top
@@ -482,6 +495,7 @@ void OptionsScreen::Draw(Renderer& r, TextRenderer& text){
 	audioDeviceDropdown.DrawOverlay(r, text);
 	showClockDropdown.DrawOverlay(r, text);
 	showLogDropdown.DrawOverlay(r, text);
+	perfLogDropdown.DrawOverlay(r, text);
 
 }
 

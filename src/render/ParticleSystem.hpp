@@ -81,6 +81,13 @@ public:
 	void Draw(SDL_Renderer* renderer);
 
 	bool IsActive() const;
+	// (2.2.0) For the performance log.
+	int ParticleCount() const{ return (int)particles.size(); }
+	int TrailSampleCount() const{
+		int n = 0;
+		for(const auto& p : particles) n += (int)p.trail.size();
+		return n;
+	}
 	// (1.4) True once `StopSmoothly()` has been called. Regular `stop`,
 	// `clear`, and group clears leave smooth-stopping systems alone so
 	// the ending cue isn't cut short by a later hard-stop command.

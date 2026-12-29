@@ -483,7 +483,7 @@ void LoadProjectScreen::Draw(Renderer& r, TextRenderer& text){
 			r.DrawRect(renderer, nameX, yPx + headerH - 2,
 				tableW - 32, 1, div);
 			text.DrawText(renderer, row.headerText, nameX, yPx + 2,
-				Colours::ORANGE);
+				UiColours::Accent());
 		} else{
 			if(rowIdx == selectedRow){
 				r.DrawRect(renderer, tableX + 2, yPx,
@@ -491,7 +491,7 @@ void LoadProjectScreen::Draw(Renderer& r, TextRenderer& text){
 			}
 			const auto& info = projects[row.projectIdx];
 			Colour rowC = (rowIdx == selectedRow)
-				? Colours::ORANGE : Colours::WHITE;
+				? UiColours::Accent() : UiColours::Plain();
 			text.DrawText(renderer, info.fullRevyName,
 				nameX, yPx + 4, rowC);
 

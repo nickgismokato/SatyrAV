@@ -6,13 +6,13 @@ SatyrAV runs the screens of a SaTyR revy. The operator steps through the show on
 
 ## What it does
 
-**A show is a list of cues.** A project is split into akter and scenes. Each scene is a small text file (`.ngk`) with one cue per line: show this text, show that picture, play this video, start the confetti. During the show the operator presses ENTER for the next cue; the master shows where you are, what comes next, and notes for the crew beside the cues.
+**A show is a list of cues.** A project is split into akter and scenes. Each scene is a small text file (`.ngk`) with one cue per line: show this text, show that picture, play this video, start the confetti. During the show the operator presses ENTER for the next cue; the master shows where you are, what comes next, and notes for the crew beside the cues. A loop writes out a hundred pictures in three lines, and the revy's own LaTeX manuscripts can be imported as scenes.
 
 **Everything the slave can show.** Text in any font, colour, size, bold and italic, with translations underneath (`textD`) and typewriter reveals. Pictures and animated GIFs that can be placed, sized, turned, faded, moved along paths and layered. Video with fades, which can be paused and wound back or forward during the show. Sound effects on the F-keys. Particle effects — rain, snow, confetti and more — from any picture. Repeating animations, countdowns, and a see-through slave that lets another program show underneath.
 
 **Made for a live show.** Nothing waits on disk or the network during a cue: media is loaded ahead, video is decoded on the graphics card where it can be. `BACKSPACE` clears the slave at any moment. `O` notes a line that went wrong so it can be fixed after the show, and `U` reloads the scene files without leaving the show.
 
-**Around the show.** The backstage screen is told who is on stage next at every scene change. A show log records everything with its time, and per-act subtitle files (`.srt` / `.ass`) of the text on screen can go straight onto the recording. The project scanner (`C`) finds mistakes in the scene files before the audience does.
+**Around the show.** The backstage screen is told who is on stage next at every scene change. A show log records everything with its time, and per-act subtitle files (`.srt` / `.ass`) of the text on screen can go straight onto the recording. A performance log shows what every frame costs on the machine that runs the show. The project scanner (`C`) finds mistakes in the scene files before the audience does.
 
 ## Quick start
 
@@ -28,7 +28,7 @@ SatyrAV runs the screens of a SaTyR revy. The operator steps through the show on
 | Get started, run my first show | [howto/firstime.md](docs/howto/firstime.md) |
 | Write scenes — every command, by what it does | [howto/scene.md](docs/howto/scene.md) |
 | Know the keys during a show | [howto/controls.md](docs/howto/controls.md) |
-| Set up a project: folders, files, `schema.toml` | [howto/project.md](docs/howto/project.md) |
+| Set up a project: folders, files, `schema.toml`, importing manuscripts | [howto/project.md](docs/howto/project.md) |
 | Change options (fonts, colours, outline, …) | [howto/options.md](docs/howto/options.md) |
 | Understand how a show is built and loaded, logs and subtitles | [howto/structure.md](docs/howto/structure.md) |
 | Build SatyrAV from source | [building.md](docs/building.md) |

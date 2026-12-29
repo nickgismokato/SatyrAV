@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <memory>
 #include <atomic>
+#include "core/PerfLog.hpp"
 
 extern "C"{
 #include <libavcodec/avcodec.h>
@@ -170,6 +171,21 @@ struct VideoPlayback{
 	bool paused  = false;
 	double nextPTS = 0.0;
 	uint64_t startTick = 0;
+	// (2.2.0) How long one frame stays up, from the stream's frame rate, and
+	// when the newest frame went on screen. The clip ends only once its last
+	// frame has been up for its time, not in the call that presents it.
+	double frameDurationSec = 1.0 / 30.0;
+	uint64_t lastPresentTick = 0;
+
+	// (2.2.0) Performance log. Written by the decode thread, read once a
+	// second by MediaPlayer::PerfSample. Totals since the clip was set up.
+	std::atomic<uint64_t> perfDecodeNs{0}, perfTransferNs{0}, perfScaleNs{0};
+	std::atomic<uint64_t> perfFrames{0}, perfThreadCpuNs{0};
+	// What the last sample saw, to report the difference.
+	uint64_t perfSeenDecodeNs = 0, perfSeenTransferNs = 0, perfSeenScaleNs = 0;
+	uint64_t perfSeenFrames = 0, perfSeenCpuNs = 0;
+	uint64_t perfPlayNs = 0;      // when `play` asked for it
+	bool perfFirstShown = false;
 
 	// (1.6.6) Total source duration in seconds, captured from
 	// formatCtx->duration during Setup. Used by the fade-out logic to
@@ -292,6 +308,8 @@ public:
 	// clip's audio gain alongside its brightness. Driven from the project /
 	// scene `audioFade` option via CueEngine::GetEffectiveAudioFade().
 	void SetAudioFade(bool enabled);
+	// (2.2.0) The video part of the performance log's once-a-second sample.
+	void PerfSample(Perf::Sample& out);
 	void Update();
 
 	bool ShowImage(const std::string& path, SDL_Renderer* renderer);
@@ -304,6 +322,7 @@ public:
 
 private:
 	std::unordered_map<std::string, std::unique_ptr<VideoPlayback>> videos;
+	int64_t perfWatchdogEvents = 0; // (2.2.0) since the last PerfSample
 	VideoPlayback* active = nullptr;
 
 	// (2.0.0) One *logical* audio device for the whole application, opened

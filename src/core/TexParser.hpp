@@ -15,7 +15,7 @@ namespace SatyrAV{
 //   \begin{env} ... \end{env}
 //   $...$  $$...$$  \(...\)  \[...\]   math, kept as raw source
 //   % comments              dropped
-//   verbatim / lstlisting / comment environments, kept as raw source
+//   revy.sty's \role, \sings and \says, whose [..] comes after the {..}
 //
 // Commands do not need to be known in advance: by default a command takes
 // every `[...]` and `{...}` that directly follows it (optional arguments
@@ -31,7 +31,7 @@ enum class TexNodeKind{
 	Text,         // plain text in `text`
 	Command,      // `name` + optArgs/args
 	Group,        // `{...}` — contents in `children`
-	Environment,  // `name` + optArgs/args + `children` (or raw `text` for verbatim)
+	Environment,  // `name` + optArgs/args + `children`
 	Math          // raw source in `text`; `display` for $$ and \[
 };
 

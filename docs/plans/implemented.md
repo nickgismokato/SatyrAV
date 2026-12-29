@@ -4,6 +4,22 @@ What was planned and shipped, newest version first — the planning history of S
 
 ---
 
+## 2.2.0 — shipped
+
+See [CHANGELOG.md](../CHANGELOG.md) for the detail.
+
+- **For-loop for pictures** *(was Critical)*. `for i in (1,100) do` … `end do`, with `.[i].` where the number goes; steps, counting down, nested loops, `if … do` … `end if` and `break`. Written out to plain cues when the scene is read, so the cue engine is unchanged.
+	- Settled: no zero-padding; both dots of `.[i].` belong to the notation, except the one in front of a file extension (`pic.[i].ture.png` is `pic4ture.png`, `picture.[i].png` is `picture4.png`).
+- **TeX import** *(was Critical)*. `H`, then `T` turns the manuscripts in `texfiles/` into scenes: songs as `text` cues, at most two lines at a time; sketches with no cues; both with their `[Backstage]` section.
+	- Settled: a scene is always named after `\title`, without spaces, and nothing is overwritten: when the scene exists the new one gets the date.
+- **Performance log.** *Performance Log* in Options (off by default): what every frame costs, one row per second, with every spike explained. Live numbers in the Debug popup, and `tools/perflog-summary.py` to read a run.
+- **VSCode extension** *(was Critical)*. Packages without questions, is attached to each GitHub release as a `.vsix`, and 0.6.0 knows the new syntax. The Windows installer checkbox and the Marketplace moved to 2.3.0.
+- **Known bugs fixed:** blocks in macros, the last frames of every clip, low-resolution video on the capture mirror with a shrunk targeted display, Font Colour, and the cue list's scrolling when cues wrap.
+- **Checked:** several pictures at once, and 10-bit and 16-bit clips with software decode. Both work and have tests.
+- **Moved to 3.0.0:** the capture mirror's stutter (it only shows on the revy's AV computer, so it waits for a performance log from there) and showing another program's window on the slave (the Windows toolchain can't build it).
+
+---
+
 ## 2.1.1 — shipped
 
 A bug fix found in the show, plus one feature. See [CHANGELOG.md](../CHANGELOG.md) for the detail.

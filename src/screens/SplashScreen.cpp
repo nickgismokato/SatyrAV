@@ -113,7 +113,7 @@ void SplashScreen::Draw(Renderer& r, TextRenderer& text){
 
 		y += 30;
 		text.DrawTextCentered(renderer, "Nick Alexander Villum Laursen",
-			centerX, y, Colours::ORANGE);
+			centerX, y, UiColours::Accent());
 
 		y += 30;
 		text.DrawTextCentered(renderer, "Nickgismokato",

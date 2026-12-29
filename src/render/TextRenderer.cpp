@@ -1,4 +1,5 @@
 #include "render/RectF.hpp"
+#include "core/PerfLog.hpp"
 #include "core/Logger.hpp"
 #include "render/TextRenderer.hpp"
 #include <cstdio>
@@ -188,17 +189,23 @@ void TextRenderer::PreloadSlaveFont(const std::string& fontPath, int fontSize){
 
 void TextRenderer::DrawText(SDL_Renderer* renderer,
 	const std::string& text, int x, int y, Colour colour){
+	Perf::Count(Perf::Counter::TextDraws);
 	TTF_Font* f = fonts[0];
 	if(!f || text.empty()) return;
 
 	SDL_Color sdlColour = {colour.r, colour.g, colour.b, colour.a};
 	SDL_Surface* surface = TTF_RenderText_Blended(f, text.c_str(), 0, sdlColour);
+	Perf::Count(Perf::Counter::TextRasterised);
 	if(!surface) return;
 
 	SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
+	Perf::Count(Perf::Counter::TexturesCreated);
+	Perf::Count(Perf::Counter::BytesUploaded, (int64_t)surface->pitch * surface->h);
 	SDL_FRect dst = FRectI(x, y, surface->w, surface->h);
+	Perf::Count(Perf::Counter::DrawCalls);
 	SDL_RenderTexture(renderer, texture, nullptr, &dst);
 
+	Perf::Count(Perf::Counter::TexturesDestroyed);
 	SDL_DestroyTexture(texture);
 	SDL_DestroySurface(surface);
 }
@@ -212,6 +219,7 @@ void TextRenderer::DrawTextCentered(SDL_Renderer* renderer,
 void TextRenderer::DrawTextSlave(SDL_Renderer* renderer,
 	const std::string& text, int x, int y, Colour colour,
 	bool bold, bool italic, const std::string& fontPath, int fontSize){
+	Perf::Count(Perf::Counter::TextDraws);
 	TTF_Font* f = PickSlaveFont(bold, italic, fontPath, fontSize);
 	if(!f || text.empty()) return;
 
@@ -225,13 +233,20 @@ void TextRenderer::DrawTextSlave(SDL_Renderer* renderer,
 		TTF_SetFontOutline(f, outlineThickness);
 		SDL_Color black = {0, 0, 0, 255};
 		SDL_Surface* outSurface = TTF_RenderText_Blended(f, text.c_str(), 0, black);
+		Perf::Count(Perf::Counter::TextRasterised);
+		Perf::Count(Perf::Counter::SlaveTextRasterised);
+		Perf::Count(Perf::Counter::TextOutlinePasses);
 		if(outSurface){
 			SDL_Texture* outTex = SDL_CreateTextureFromSurface(renderer, outSurface);
+			Perf::Count(Perf::Counter::TexturesCreated);
+			Perf::Count(Perf::Counter::BytesUploaded, (int64_t)outSurface->pitch * outSurface->h);
 			int outW = (int)(outSurface->w * s);
 			int outH = (int)(outSurface->h * s);
 			int offs = (int)(outlineThickness * s);
 			SDL_FRect outDst = FRectI(x - offs, y - offs, outW, outH);
+			Perf::Count(Perf::Counter::DrawCalls);
 			SDL_RenderTexture(renderer, outTex, nullptr, &outDst);
+			Perf::Count(Perf::Counter::TexturesDestroyed);
 			SDL_DestroyTexture(outTex);
 			SDL_DestroySurface(outSurface);
 		}
@@ -241,12 +256,18 @@ void TextRenderer::DrawTextSlave(SDL_Renderer* renderer,
 	// Foreground text
 	SDL_Color sdlColour = {colour.r, colour.g, colour.b, colour.a};
 	SDL_Surface* surface = TTF_RenderText_Blended(f, text.c_str(), 0, sdlColour);
+	Perf::Count(Perf::Counter::TextRasterised);
+	Perf::Count(Perf::Counter::SlaveTextRasterised);
 	if(!surface) return;
 
 	SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
+	Perf::Count(Perf::Counter::TexturesCreated);
+	Perf::Count(Perf::Counter::BytesUploaded, (int64_t)surface->pitch * surface->h);
 	SDL_FRect dst = FRectI(x, y, (int)(surface->w * s), (int)(surface->h * s));
+	Perf::Count(Perf::Counter::DrawCalls);
 	SDL_RenderTexture(renderer, texture, nullptr, &dst);
 
+	Perf::Count(Perf::Counter::TexturesDestroyed);
 	SDL_DestroyTexture(texture);
 	SDL_DestroySurface(surface);
 }
@@ -268,6 +289,7 @@ void TextRenderer::DrawTextCenteredSlave(SDL_Renderer* renderer,
 void TextRenderer::DrawTextSlaveRotated(SDL_Renderer* renderer,
 	const std::string& text, int x, int y, Colour colour, float rotationDeg,
 	bool bold, bool italic, const std::string& fontPath, int fontSize){
+	Perf::Count(Perf::Counter::TextDraws);
 	TTF_Font* f = PickSlaveFont(bold, italic, fontPath, fontSize);
 	if(!f || text.empty()) return;
 
@@ -279,14 +301,21 @@ void TextRenderer::DrawTextSlaveRotated(SDL_Renderer* renderer,
 		TTF_SetFontOutline(f, outlineThickness);
 		SDL_Color black = {0, 0, 0, 255};
 		SDL_Surface* outSurface = TTF_RenderText_Blended(f, text.c_str(), 0, black);
+		Perf::Count(Perf::Counter::TextRasterised);
+		Perf::Count(Perf::Counter::SlaveTextRasterised);
+		Perf::Count(Perf::Counter::TextOutlinePasses);
 		if(outSurface){
 			SDL_Texture* outTex = SDL_CreateTextureFromSurface(renderer, outSurface);
+			Perf::Count(Perf::Counter::TexturesCreated);
+			Perf::Count(Perf::Counter::BytesUploaded, (int64_t)outSurface->pitch * outSurface->h);
 			int outW = (int)(outSurface->w * s);
 			int outH = (int)(outSurface->h * s);
 			int offs = (int)(outlineThickness * s);
 			SDL_FRect outDst = FRectI(x - offs, y - offs, outW, outH);
+			Perf::Count(Perf::Counter::DrawCalls);
 			SDL_RenderTextureRotated(renderer, outTex, nullptr, &outDst,
 				(double)rotationDeg, nullptr, SDL_FLIP_NONE);
+			Perf::Count(Perf::Counter::TexturesDestroyed);
 			SDL_DestroyTexture(outTex);
 			SDL_DestroySurface(outSurface);
 		}
@@ -295,13 +324,19 @@ void TextRenderer::DrawTextSlaveRotated(SDL_Renderer* renderer,
 
 	SDL_Color sdlColour = {colour.r, colour.g, colour.b, colour.a};
 	SDL_Surface* surface = TTF_RenderText_Blended(f, text.c_str(), 0, sdlColour);
+	Perf::Count(Perf::Counter::TextRasterised);
+	Perf::Count(Perf::Counter::SlaveTextRasterised);
 	if(!surface) return;
 
 	SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
+	Perf::Count(Perf::Counter::TexturesCreated);
+	Perf::Count(Perf::Counter::BytesUploaded, (int64_t)surface->pitch * surface->h);
 	SDL_FRect dst = FRectI(x, y, (int)(surface->w * s), (int)(surface->h * s));
+	Perf::Count(Perf::Counter::DrawCalls);
 	SDL_RenderTextureRotated(renderer, texture, nullptr, &dst,
 		(double)rotationDeg, nullptr, SDL_FLIP_NONE);
 
+	Perf::Count(Perf::Counter::TexturesDestroyed);
 	SDL_DestroyTexture(texture);
 	SDL_DestroySurface(surface);
 }

@@ -1,4 +1,5 @@
 #include "render/MasterWindow.hpp"
+#include "core/ListScroll.hpp"
 #include <algorithm>
 #include <vector>
 #include <string>
@@ -87,12 +88,12 @@ void MasterWindow::DrawHeader(Renderer& r, TextRenderer& text, const CueEngine& 
 	// Values — only show if akt/scene are actually chosen
 	auto* akt = engine.GetCurrentAkt();
 	if(akt){
-		text.DrawText(renderer, std::to_string(akt->number), 10, 30, Colours::ORANGE);
+		text.DrawText(renderer, std::to_string(akt->number), 10, 30, UiColours::Accent());
 	}
 
 	auto* scene = engine.GetCurrentScene();
 	if(scene){
-		text.DrawText(renderer, TruncateScene(scene->name), boxW + 10, 30, Colours::ORANGE);
+		text.DrawText(renderer, TruncateScene(scene->name), boxW + 10, 30, UiColours::Accent());
 
 		// Next scene — only show when a scene is active
 		auto* next = engine.GetNextScene();
@@ -104,12 +105,12 @@ void MasterWindow::DrawHeader(Renderer& r, TextRenderer& text, const CueEngine& 
 			if(curScene + 1 >= sceneCount){
 				// Next akt
 				std::string label = "Akt " + std::to_string(curAkt + 2) + ", " + TruncateScene(next->name);
-				text.DrawText(renderer, label, 2 * boxW + 10, 30, Colours::ORANGE);
+				text.DrawText(renderer, label, 2 * boxW + 10, 30, UiColours::Accent());
 			} else{
-				text.DrawText(renderer, TruncateScene(next->name), 2 * boxW + 10, 30, Colours::ORANGE);
+				text.DrawText(renderer, TruncateScene(next->name), 2 * boxW + 10, 30, UiColours::Accent());
 			}
 		} else{
-			text.DrawText(renderer, "THE END!", 2 * boxW + 10, 30, Colours::ORANGE);
+			text.DrawText(renderer, "THE END!", 2 * boxW + 10, 30, UiColours::Accent());
 		}
 	}
 	// If no scene chosen yet, "Naeste Scene:" stays empty (just the label)
@@ -168,7 +169,7 @@ void MasterWindow::DrawNavigator(Renderer& r, TextRenderer& text,
 		}
 		std::string label = "Akt " + std::to_string(i + 1);
 		Colour c = (i == primedAkt && activeColumn == 0)
-			? Colours::ORANGE : Colours::WHITE;
+			? UiColours::Accent() : UiColours::Plain();
 		text.DrawText(renderer, label, 8, y + 2, c);
 	}
 
@@ -205,7 +206,7 @@ void MasterWindow::DrawNavigator(Renderer& r, TextRenderer& text,
 			auto* scene = engine.GetScene(primedAkt, idx);
 			std::string name = scene ? TruncateScene(scene->name) : "???";
 			Colour c = (idx == primedScene && activeColumn == 1)
-				? Colours::ORANGE : Colours::WHITE;
+				? UiColours::Accent() : UiColours::Plain();
 			text.DrawText(renderer, name, sceneColX + 35, y + 2, c);
 		}
 
@@ -295,8 +296,7 @@ void MasterWindow::DrawNavigator(Renderer& r, TextRenderer& text,
 
 		// Helper — how many rows command #idx occupies. The note has to be
 		// counted too: the two columns share a row block so a note always
-		// sits beside its command, and the 1.6.4 wrap-aware scroll clamp
-		// below would mis-measure the last screenful without it.
+		// sits beside its command.
 		auto rowsForCmd = [&](int idx) -> int{
 			auto* c = engine.GetCommand(primedAkt, primedScene, idx);
 			std::string s = c ? CommandToString(*c) : "???";
@@ -305,43 +305,9 @@ void MasterWindow::DrawNavigator(Renderer& r, TextRenderer& text,
 			return std::max(cmdRows, noteRows);
 		};
 
-		// Scroll: keep primedCmd visible. Compute how many wrapped rows
-		// each command above primedCmd consumes so we can scroll by rows
-		// rather than indices and avoid clipping a wrapped primed entry.
-		int cmdScroll = 0;
-		if(primedCmd > maxLines / 2){
-			cmdScroll = primedCmd - maxLines / 2;
-		}
-		// (1.6.4) Wrap-aware bottom clamp. The pre-1.6.4 version clamped
-		// at `cmdCount - maxLines`, treating one row per command. With any
-		// wrapped command in the visible window the loop ran out of
-		// vertical space before reaching the last command, so the user
-		// could never see it (e.g. 20 commands, command 3 wraps to 2
-		// rows → command 20 fell off the bottom).
-		//
-		// Walk backward from the last command, accumulating wrapped row
-		// counts until we exceed maxLines, and use that as the maximum
-		// allowed cmdScroll. minCmdScroll is the smallest index whose
-		// "from here to end" row total still fits.
-		int minCmdScroll = cmdCount;
-		{
-			int rowsUsed = 0;
-			for(int idx = cmdCount - 1; idx >= 0; idx--){
-				int rc = rowsForCmd(idx);
-				if(rowsUsed + rc > maxLines){
-					// Including this command's full block would overflow;
-					// stop here so the previously-recorded minCmdScroll
-					// (the index above) is the tightest legal scroll.
-					break;
-				}
-				rowsUsed += rc;
-				minCmdScroll = idx;
-			}
-		}
-		if(cmdScroll > minCmdScroll){
-			cmdScroll = minCmdScroll;
-		}
-		if(cmdScroll < 0) cmdScroll = 0;
+		// Scroll by rows, not by commands, so wrapped ones never push the
+		// primed command out of view (see ListScroll.hpp).
+		const int cmdScroll = FirstVisibleItem(cmdCount, primedCmd, maxLines, rowsForCmd);
 
 		if(cmdScroll > 0){
 			text.DrawText(renderer, "...", cmdColX + 5, startY - lineH + 2, Colours::WHITE);
@@ -391,7 +357,7 @@ void MasterWindow::DrawNavigator(Renderer& r, TextRenderer& text,
 				c = {0x70, 0x80, 0x90, 0xFF};
 			} else{
 				c = (idx == primedCmd && activeColumn == 2)
-					? Colours::ORANGE : Colours::WHITE;
+					? UiColours::Accent() : UiColours::Plain();
 			}
 
 			for(int ri = 0; ri < (int)rows.size(); ri++){

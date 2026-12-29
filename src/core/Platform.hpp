@@ -28,6 +28,13 @@ public:
 	// On POSIX the std::string is already taken as UTF-8 and we just
 	// construct the path directly.
 	static std::filesystem::path Utf8ToPath(const std::string& utf8);
+
+	// (2.2.0) For the performance log. -1 / "" where it can't be read.
+	static long long ProcessMemoryBytes();   // working set / resident
+	static double ProcessCpuSeconds();       // user + system, all threads
+	static double ThreadCpuSeconds();        // the calling thread
+	static std::string CpuModel();
+	static std::string OsName();
 };
 
 } // namespace SatyrAV

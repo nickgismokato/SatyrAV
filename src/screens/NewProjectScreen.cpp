@@ -208,7 +208,7 @@ void NewProjectScreen::Draw(Renderer& r, TextRenderer& text){
 
 			case NPField::Jubi:{
 				std::string label = std::string("[") + (isJubi ? "X" : " ") + "] Jubi";
-				Colour c = (focused == NPField::Jubi) ? Colours::ORANGE : Colours::WHITE;
+				Colour c = (focused == NPField::Jubi) ? UiColours::Accent() : UiColours::Plain();
 				text.DrawTextCentered(renderer, label.c_str(), centerX, y + 15, c);
 				break;
 			}
@@ -232,7 +232,7 @@ void NewProjectScreen::Draw(Renderer& r, TextRenderer& text){
 				break;
 
 			case NPField::Create:{
-				Colour btnC = (focused == NPField::Create) ? Colours::ORANGE : Colours::WHITE;
+				Colour btnC = (focused == NPField::Create) ? UiColours::Accent() : UiColours::Plain();
 				text.DrawTextCentered(renderer, "[ Create ]", centerX, y + 15, btnC);
 				break;
 			}

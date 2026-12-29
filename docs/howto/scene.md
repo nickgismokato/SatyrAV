@@ -185,6 +185,7 @@ Pick the clear that removes only what you want gone. Content made inside a `grou
 | [`a & b & c`](../dev/commands.md#-compound) | All on one ENTER. |
 | [`run{ … }`](../dev/commands.md#run--) | The same, one command per line — easier to read when it's long. |
 | [`loop(3, 1){ … }`](../dev/commands.md#loopcount-clear_every--) | The lines inside, 3 times, each its own cue; a `clear` after every 1 (0: never). |
+| [`for i in (1,100) do` … `end do`](../dev/commands.md#for-name-in-fromto-do) | The lines inside, once for each number, with `.[i].` as the number. `if i == 50 do` … `end if` and `break` work inside. |
 | [`group NAME{ … }`](../dev/commands.md#group-name--) | Tags what the cues inside put on screen with `NAME`, so a plain `clear` leaves it and `clear NAME` removes just that. |
 | [`macro NAME`](../dev/commands.md#macro-name) | Puts the `[Macro]` block `NAME` here, as if written out. |
 
@@ -276,6 +277,19 @@ text "Verse two"
 clearText
 macro Chorus
 ```
+
+**A hundred pictures, with the screen cleared halfway.**
+
+```txt
+for i in (1,100) do
+    show picture.[i].png      # picture1.png, picture2.png, ...
+    if i == 50 do
+        clear
+    end if
+end do
+```
+
+Count down with `(100,1)`, or take every second picture with `(1,100,2)`. The index can have any name: `for toilet in (1,5) do` and `.[toilet].`.
 
 **Confetti for the finale that ends gently.**
 

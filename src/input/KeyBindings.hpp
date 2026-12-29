@@ -29,6 +29,10 @@ namespace Keys{
 	// like the debug popup's chords, before the key reaches a screen.
 	constexpr SDL_Keycode SCANNER        = SDLK_C;
 
+	// (2.2.0) Import texfiles/*.tex. Only while the help popup is open in a
+	// project, so it can't be hit by accident. Handled by App.
+	constexpr SDL_Keycode TEX_IMPORT     = SDLK_T;
+
 	// Video seek: `,` back, `.` forward, SHIFT+`,` restart from the
 	// beginning (shifted so it can't be hit by accident). These are matched
 	// by *scancode*, the physical key: SDL3 keycodes follow the layout and

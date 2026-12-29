@@ -13,19 +13,19 @@ void TextField::Draw(Renderer& r, TextRenderer& text){
 
 	// Input box
 	int boxY = y + lineH + 2;
-	Colour border = focused ? Colours::ORANGE : Colours::WHITE;
+	Colour border = focused ? UiColours::Accent() : UiColours::Plain();
 	r.DrawRect(renderer, x, boxY, w, boxH, Colours::BACKGROUND);
 	r.DrawRect(renderer, x, boxY, w, boxH, border, false);
 
 	// Content text — vertically centered
-	text.DrawText(renderer, content, x + 5, boxY + textOffY, Colours::ORANGE);
+	text.DrawText(renderer, content, x + 5, boxY + textOffY, UiColours::Accent());
 
 	// Cursor
 	if(focused){
 		int cursorX = x + 5 + text.MeasureWidth(content);
 		int cursorH = lineH;
 		int cursorY = boxY + textOffY;
-		r.DrawRect(renderer, cursorX, cursorY, 2, cursorH, Colours::ORANGE);
+		r.DrawRect(renderer, cursorX, cursorY, 2, cursorH, UiColours::Accent());
 	}
 }
 

@@ -2,6 +2,44 @@
 
 All notable changes to **SatyrAV** are documented here. Versions are listed newest first.
 
+## Version 2.2.0 — shipped
+
+Loops for long runs of pictures, import of the revy's LaTeX manuscripts, a performance log, and a batch of old bugs. Existing projects and scene files work as before, with one thing to know: a line in `[Commands]` or `[Macro]` that reads like `for … do` or `if … do` is now a block (see Changed).
+
+### Added
+- **For-loop.** `for i in (1,100) do` … `end do` writes out the lines inside once per number, with `.[i].` replaced by it: `show picture.[i].png` becomes `show picture1.png` to `show picture100.png`. Each is its own cue, exactly as if written by hand.
+    - `(1,100,2)` counts in steps, `(100,1)` and `(10,1,-3)` count down, negative numbers work. The index can have any name (`.[toilet].`). No zero-padding.
+    - Both dots belong to the notation, so `pic.[i].ture.png` is `pic4ture.png`; the one in front of a file extension stays, so `picture.[i].png` is `picture4.png`.
+    - Loops nest, and an inner one can use the outer index. `if i == 50 do` … `end if` (also `!=`, `<`, `<=`, `>`, `>=`) keeps lines for some numbers only, and `break` ends the innermost loop.
+    - `run{}`, `loop(){}`, `group{}` and `macro` work inside, and `for` works inside them.
+    - The project scanner lists mistakes with their line: bad headers, a missing `end do` / `end if`, a step of 0, unknown indexes, and pictures that don't exist. All loops of a scene write out at most 20000 lines.
+- **TeX import.** Put the revy's `.tex` files in the project's new `texfiles/` folder and press `H`, then `T`. Each becomes a scene in `scenes/`, named after its `\title` without spaces.
+    - Songs: a `text` cue per line and a `clearText` between each `\sings`, never more than two lines on screen. `\scene`, and long text in brackets, becomes comments. Sketches get no cues.
+    - Both get a `[Backstage]` section with the title, the time (`4 minutter`, `$4$ min`, `2:30`, `halvandet minut`, …) and the actors. Instructors are left out; a *Ninja* goes under `Ninjas`. What is missing gets a default and a line in the log.
+    - Nothing is overwritten: when the scene exists the new one gets the date (`Titel_2026-12-01.ngk`), and when nothing has changed nothing is written.
+- **Performance log.** With the new *Performance Log* setting in Options (`[perflog] enabled`, **off** by default) a show writes into `<project>/perflog/`:
+    - `…-perf.csv`: one row per second with frame rate and frame times, how long each part of a frame took, text, draw calls, particles, video decoding, frames skipped, RAM, CPU and, on Windows, VRAM.
+    - `…-perf.log`: the machine, then every cue, scene, video and preload with its time, and every frame longer than two refresh intervals with what took the time.
+    - The Debug popup shows the last second's numbers, and `tools/perflog-summary.py` sums up a run.
+- **VSCode extension 0.6.0**: highlights loops, conditions and `.[i].`. It packages without questions, and a GitHub workflow attaches it to each release as a `.vsix`, installed with **Install from VSIX…**.
+
+### Changed
+- **Font Colour works.** The setting in Options was never saved or used. It is now the highlight colour of the master's screens (`[display] font_colour`). The slave is not affected.
+- **The help popup has two columns**, so it fits a 720-high master.
+- A `[Commands]` or `[Macro]` line that starts with `for` and ends in `do`, or has `in` as its third word, is a loop; one that starts with `if` and ends in `do`, or has a comparison in it, is a condition. Before, such a line was shown as text, with a scanner warning. Put text in quotes: `text "for you in …"`.
+- Opening a project makes a `texfiles/` folder in it.
+- With the targeted display shrunk, video that is not zero-copy is decoded at full size, which costs more CPU (see Fixed).
+
+### Fixed
+- **`run{}` and other blocks in a macro.** A macro's body ended at the first `}`, so `run{}`, `loop(){}` and `group{}` in it broke the macro. They work now, as do macros in macros and `macro NAME` inside `run{}` and `loop(){}`. A macro that uses itself is left out with a warning.
+- **The last frames of every clip were lost.** The decoder was never told that the file had ended, so it kept the frames it was holding, and the clip was taken down in the same moment its last frame was shown.
+- **Low-resolution video on the capture mirror** when the targeted display was shrunk and the video was not zero-copy.
+- **The cue list did not scroll far enough** when cues wrapped onto several lines, most often with the master in a small window: the current cue could end up below the edge. It scrolls by lines now, not by cues.
+
+### Tests
+- New core tests for loops and macros (each compared with the same scene written by hand), the TeX import, the performance log and the cue list's scrolling. 324 core test cases in all.
+- New render tests: a clip plays to its last frame, 10-bit and 16-bit clips, several pictures at once, the import keys, and the performance log of a real show. 14 render test cases in all.
+
 ## Version 2.1.1 — shipped
 
 A bug-fix release for pictures in folders, plus wildcards in `[Preload]`. Existing projects and scene files work as before.

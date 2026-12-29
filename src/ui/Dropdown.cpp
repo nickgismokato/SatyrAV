@@ -13,12 +13,12 @@ void Dropdown::Draw(Renderer& r, TextRenderer& text){
 
 	// Selected value box
 	int boxY = y + lineH + 2;
-	Colour border = focused ? Colours::ORANGE : Colours::WHITE;
+	Colour border = focused ? UiColours::Accent() : UiColours::Plain();
 	r.DrawRect(renderer, x, boxY, w, boxH, Colours::BACKGROUND);
 	r.DrawRect(renderer, x, boxY, w, boxH, border, false);
 
 	if(!options.empty()){
-		text.DrawText(renderer, options[selectedIndex], x + 5, boxY + textOffY, Colours::ORANGE);
+		text.DrawText(renderer, options[selectedIndex], x + 5, boxY + textOffY, UiColours::Accent());
 	}
 
 	// Dropdown arrow

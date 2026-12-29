@@ -11,6 +11,8 @@
 #include "render/MediaPlayer.hpp"
 #include "render/MediaCache.hpp"
 #include "ui/ListView.hpp"
+#include <ctime>
+#include <memory>
 #include <unordered_map>
 
 namespace SatyrAV{
@@ -22,6 +24,9 @@ public:
 	void HandleInput(InputAction action) override;
 	void Update(float deltaTime) override;
 	void Draw(Renderer& r, TextRenderer& text) override;
+	// (2.2.0) The two halves of Draw, timed apart for the performance log.
+	void DrawMaster(Renderer& r, TextRenderer& text);
+	void DrawSlave(Renderer& r, TextRenderer& text);
 
 	void SetProject(const ProjectData& project);
 
@@ -125,6 +130,7 @@ private:
 	void EnterSceneForLog(int aktIdx, int sceneIdx);
 	// One event in the show log, under the scene last entered.
 	void LogEvent(const std::string& event);
+	void StartPerfLog(const std::tm& date); // (2.2.0)
 	void EndShow();
 	ShowTime CurrentShowTime() const;
 	double SecondsSince(double startTicks) const;

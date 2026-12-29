@@ -44,6 +44,7 @@ private:
 	Dropdown showClockDropdown;
 	// Show log and per-act .srt / .ass: Off / On.
 	Dropdown showLogDropdown;
+	Dropdown perfLogDropdown;   // (2.2.0)
 
 	// Native folder dialog for the projects directory, opened with ENTER on
 	// that field. SDL may answer on another thread, and after this screen
@@ -63,7 +64,7 @@ private:
 		const char* const* filelist, int filter);
 
 	int focusedField = 0;
-	static constexpr int FIELD_COUNT = 10; // 9 fields + save button
+	static constexpr int FIELD_COUNT = 11; // 10 fields + save button
 
 	void SaveConfig();
 	void UpdateFocus();

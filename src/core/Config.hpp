@@ -27,7 +27,11 @@ public:
 	std::string fontPathBold       = "";
 	std::string fontPathBoldItalic = "";
 	int fontSize             = 25;
+	// (2.2.0) Options → Font Colour: the accent colour of the operator UI on
+	// the master (see UiColours). Saved as `[display] font_colour`.
 	Colour fontColour        = Colours::ORANGE;
+	static std::string FontColourName(const Colour& c);
+	static Colour FontColourFromName(const std::string& name);
 
 	// Display
 	int masterWidth          = 1280;
@@ -89,6 +93,8 @@ public:
 	// only wanted for shows that are recorded. `[showlog] enabled` in
 	// config.toml, a toggle in Options.
 	bool showLogEnabled = false;
+	// (2.2.0) The performance log: <project>/perflog/, while a show runs.
+	bool perfLogEnabled = false;
 
 private:
 	Config() = default;

@@ -1,4 +1,5 @@
 #include "render/RectF.hpp"
+#include "core/PerfLog.hpp"
 #include "render/ParticleSystem.hpp"
 #include <cstdlib>
 #include <cstdint>
@@ -673,6 +674,8 @@ void ParticleSystem::Draw(SDL_Renderer* renderer){
 					double angDeg = std::atan2(dy, dx) * 57.2957795f;
 					uint8_t sa = (uint8_t)(std::clamp(p.alpha * 0.5f, 0.0f, 1.0f) * 255.0f);
 					SDL_SetTextureAlphaMod(tex, sa);
+					Perf::Count(Perf::Counter::DrawCalls);
+					Perf::Count(Perf::Counter::ParticleDraws);
 					SDL_RenderTextureRotated(renderer, tex, nullptr, &sdst,
 						angDeg, nullptr, SDL_FLIP_NONE);
 				}
@@ -694,6 +697,8 @@ void ParticleSystem::Draw(SDL_Renderer* renderer){
 					float fade = std::exp(-s.age * decayRate);
 					uint8_t ta = (uint8_t)(std::clamp(s.alpha * fade, 0.0f, 1.0f) * 255.0f);
 					SDL_SetTextureAlphaMod(tex, ta);
+					Perf::Count(Perf::Counter::DrawCalls);
+					Perf::Count(Perf::Counter::ParticleDraws);
 					SDL_RenderTextureRotated(renderer, tex, nullptr, &tdst,
 						(double)s.rotation, nullptr, SDL_FLIP_NONE);
 				}
@@ -712,6 +717,8 @@ void ParticleSystem::Draw(SDL_Renderer* renderer){
 
 		uint8_t alpha = (uint8_t)(std::clamp(p.alpha, 0.0f, 1.0f) * 255.0f);
 		SDL_SetTextureAlphaMod(tex, alpha);
+		Perf::Count(Perf::Counter::DrawCalls);
+		Perf::Count(Perf::Counter::ParticleDraws);
 		SDL_RenderTextureRotated(renderer, tex, nullptr, &dst,
 			(double)p.rotation, nullptr, SDL_FLIP_NONE);
 	}

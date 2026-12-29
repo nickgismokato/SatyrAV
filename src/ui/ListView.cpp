@@ -31,7 +31,9 @@ void ListView::Draw(Renderer& r, TextRenderer& text){
 		}
 
 		// Item text
-		Colour c = (idx == selectedIndex) ? selectedColour : Colours::WHITE;
+		Colour c = (idx == selectedIndex)
+			? (selectedColour.a ? selectedColour : UiColours::Accent())
+			: UiColours::Plain();
 		text.DrawText(renderer, TruncateItem(items[idx]), textX, drawY + 2, c);
 	}
 

@@ -70,6 +70,10 @@ cmake -S tests -B build-tests && cmake --build build-tests && ./build-tests/saty
 | `test_show_log.cpp` | the show log — file names, run numbers, the `.log` line |
 | `test_subtitles.cpp` | the per-act `.srt` / `.ass` — text and media cues from slave snapshots, bold / italic / font tags, file names per act |
 | `test_project_scanner.cpp` | the project scanner — every kind of finding with its file and line, and a new project scanning clean |
+| `test_list_scroll.cpp` | scrolling the cue list: the primed cue stays in view however the cues around it wrap |
+| `test_for_loop.cpp` | `for` / `if` / `break`, and block forms in macros: every case is compared with the same scene written by hand |
+| `test_tex_reader.cpp` | the TeX import: songs, sketches, roles, times, missing parts, awkward titles, encodings, and never overwriting a scene |
+| `test_perf_log.cpp` | the performance log's core: a second of frames becomes one CSV row, spikes and events in the `.log`, counters start again each second, a new show is a new run, off writes nothing |
 | `test_project_paths.cpp` | where a name points on disk — folders, spaces, `\`, case, absolute paths, and `[Preload]` wildcards (`*`, `?`, `**`) |
 
 ## Render tests
@@ -95,8 +99,8 @@ out of your own folders.
 | `render_main.cpp` | entry point: off-screen drivers, scratch home, working directory |
 | `render_helpers.hpp` | `OffscreenRig` (SDL, master + windowed slave, fonts), reading the slave canvas back |
 | `test_render_slave.cpp` | text drawn in its colour and cleared, background colour, `layer()` order, image file names / ids, font family names |
-| `test_render_video.cpp` | a clip encoded in the test: play, seek, **seek while paused** (the new frame shows at once), restart, past the end |
-| `test_render_app.cpp` | the whole app driven with key presses: cues, an `[Animation]` running its passes, the seek and scanner keys, the show log and per-act subtitles it writes — and that nothing is written with the show log off |
+| `test_render_video.cpp` | a clip encoded in the test: play, seek, **seek while paused** (the new frame shows at once), restart, the last frame, past the end; 10-bit and 16-bit clips |
+| `test_render_app.cpp` | the whole app driven with key presses: cues, an `[Animation]` running its passes, the seek and scanner keys, the show log and per-act subtitles it writes — and that nothing is written with the show log off; the TeX import keys; the performance log a show writes; several pictures at once |
 
 `App::Frame` is one pass of the main loop, split out of `App::Run` so these
 tests can step the app frame by frame.
@@ -112,7 +116,7 @@ show is. The following are out of scope on purpose:
   video path (Windows, D3D11) and real audio output are not, since the
   off-screen and dummy drivers have neither.
 - **Stubs and placeholders.** `CueEngine::StopAllMedia` / `ToggleVideo` /
-  `ToggleMusic` and `SceneParser::ParseLoop` have no behaviour yet. A test
+  `ToggleMusic` have no behaviour yet. A test
   would pin the placeholder rather than the feature. Each carries a
   `NOT UNIT-TESTED` note at its declaration explaining why.
 - **Thin OS wrappers.** `Platform::*` is a handful of `GetHomeDir` /

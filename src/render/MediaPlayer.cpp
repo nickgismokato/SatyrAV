@@ -1,4 +1,6 @@
 #include "render/MediaPlayer.hpp"
+#include "core/PerfLog.hpp"
+#include "core/Platform.hpp"
 #include "core/Logger.hpp"
 #include "render/D3D11Interop.hpp"
 #include <SDL3_image/SDL_image.h>
@@ -135,6 +137,12 @@ bool VideoPlayback::Setup(const std::string& p, SDL_Renderer* renderer,
 	// silently no-ops on un-seekable streams.
 	durationSec = (formatCtx->duration > 0)
 		? (double)formatCtx->duration / (double)AV_TIME_BASE : 0.0;
+	{
+		AVStream* vs = formatCtx->streams[videoStreamIdx];
+		double fps = av_q2d(vs->avg_frame_rate);
+		if(!(fps > 0.0)) fps = av_q2d(vs->r_frame_rate);
+		frameDurationSec = (fps >= 2.0 && fps <= 1000.0) ? 1.0 / fps : 1.0 / 30.0;
+	}
 
 	// ── Try D3D11VA hardware decode ──────────────────────────
 	// (2.0.0) Preferred: decode on the slave renderer's own D3D11 device
@@ -474,6 +482,9 @@ void VideoPlayback::DecodeLoop(){
 	std::deque<AVPacket*> pendingVideo;
 	size_t pendingBytes = 0;
 	bool fileEof = false;
+	// (2.2.0) Set once the decoders have been told the file has ended and
+	// have handed back the frames they were still holding. Reset by a seek.
+	bool decodersDrained = false;
 	const size_t kPendingCapBytes = 256u * 1024u * 1024u;
 	auto audioRunningLow = [&]() -> bool{
 		// A silenced clip has no audio to keep up, so no reason to read ahead.
@@ -509,6 +520,7 @@ void VideoPlayback::DecodeLoop(){
 			pendingVideo.clear();
 			pendingBytes = 0;
 			fileEof = false;
+			decodersDrained = false;
 
 			av_seek_frame(formatCtx, -1, (int64_t)(target * (double)AV_TIME_BASE),
 				AVSEEK_FLAG_BACKWARD);
@@ -552,6 +564,18 @@ void VideoPlayback::DecodeLoop(){
 		// "no more frames are coming", which is what end-of-clip detection
 		// and the start-up wait rely on. A parked thread costs nothing; it
 		// leaves when the video is destroyed.
+		// (2.2.0) A decoder keeps a few frames back (with frame threading,
+		// up to one per thread) until it is told the stream has ended. Send it
+		// an end-of-stream packet once and drain those frames through the
+		// normal path below before parking; otherwise the last frames of
+		// every clip were lost.
+		bool draining = false;
+		if(atEof && !decodersDrained){
+			decodersDrained = true;
+			draining = true;
+			atEof = false;
+		}
+
 		if(atEof){
 			// (2.0.1) The resampler keeps the last few milliseconds of sound
 			// until it is told no more is coming. Flushing lets them play.
@@ -568,11 +592,30 @@ void VideoPlayback::DecodeLoop(){
 			continue;
 		}
 
-		if(packet->stream_index == audioStreamIdx && hasAudio && audioFrame){
+		if(draining && hasAudio && audioFrame){
+			decodeAudioPacket(nullptr); // end of stream: drain the audio decoder
+		}
+		if(!draining && packet->stream_index == audioStreamIdx && hasAudio && audioFrame){
 			decodeAudioPacket(packet);
-		} else if(packet->stream_index == videoStreamIdx){
-			if(avcodec_send_packet(videoCodecCtx, packet) >= 0){
-				while(avcodec_receive_frame(videoCodecCtx, decodeFrame) == 0){
+		} else if(draining || packet->stream_index == videoStreamIdx){
+			// (2.2.0) Decode time for the performance log: always measured,
+			// a few clock reads per frame.
+			uint64_t perfT = Perf::NowNs();
+			const int sent = avcodec_send_packet(videoCodecCtx, draining ? nullptr : packet);
+			perfDecodeNs += Perf::NowNs() - perfT;
+			if(sent >= 0){
+				auto receive = [&]{
+					const uint64_t t = Perf::NowNs();
+					const int r = avcodec_receive_frame(videoCodecCtx, decodeFrame);
+					perfDecodeNs += Perf::NowNs() - t;
+					if(r == 0){
+						perfFrames++;
+						const double cpu = Platform::ThreadCpuSeconds();
+						if(cpu >= 0) perfThreadCpuNs = (uint64_t)(cpu * 1e9);
+					}
+					return r;
+				};
+				while(receive() == 0){
 					double pts = 0.0;
 					if(decodeFrame->best_effort_timestamp != AV_NOPTS_VALUE){
 						pts = decodeFrame->best_effort_timestamp * videoTimeBase;
@@ -639,7 +682,9 @@ void VideoPlayback::DecodeLoop(){
 						// Release previous buffer first so FFmpeg can (re-)allocate it in
 						// whatever format the driver actually produces.
 						av_frame_unref(transferFrame);
+						perfT = Perf::NowNs();
 						ret = av_hwframe_transfer_data(transferFrame, decodeFrame, 0);
+						perfTransferNs += Perf::NowNs() - perfT;
 						if(ret < 0){
 							char errbuf[128];
 							av_strerror(ret, errbuf, sizeof(errbuf));
@@ -690,17 +735,21 @@ void VideoPlayback::DecodeLoop(){
 						}
 
 						// Process all coded rows — sws scales coded→output dimensions.
+						perfT = Perf::NowNs();
 						sws_scale(swsCtx,
 							(const uint8_t* const*)transferFrame->data,
 							transferFrame->linesize,
 							0, actualH,
 							dst->data, dst->linesize);
+						perfScaleNs += Perf::NowNs() - perfT;
 					} else{
 						// SW: sws from codec pixfmt → NV12@output directly
+						perfT = Perf::NowNs();
 						sws_scale(swsCtx,
 							decodeFrame->data, decodeFrame->linesize,
 							0, srcHeight,
 							dst->data, dst->linesize);
+						perfScaleNs += Perf::NowNs() - perfT;
 					}
 
 					SDL_LockMutex(mtx);
@@ -770,6 +819,12 @@ void VideoPlayback::StopAndClose(){
 	started = false;
 	threadRunning = false;
 	audioStartPTSSet = false;
+}
+
+// (2.2.0) For the performance log's lines.
+static std::string FileNameOf(const std::string& path){
+	const size_t slash = path.find_last_of("/\\");
+	return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 
 // ── MediaPlayer ──────────────────────────────────────────────
@@ -1174,8 +1229,11 @@ void MediaPlayer::ActivateVideo(VideoPlayback* vp){
 
 bool MediaPlayer::PlayVideo(const std::string& path, SDL_Renderer* renderer,
 	int slaveW, int slaveH, int fadeInMs, int fadeOutMs){
+	const uint64_t perfPlay = Perf::NowNs();
 	if(IsVideoPreloaded(path)){
+		Perf::Event("Video started (preloaded): " + FileNameOf(path));
 		bool ok = StartPreloadedVideo(path);
+		if(ok && active){ active->perfPlayNs = perfPlay; active->perfFirstShown = false; }
 		// (1.6.6) Stamp fades onto the now-active VideoPlayback. The
 		// fresh-decode path below repeats the stamp after its ActivateVideo.
 		if(ok && active){
@@ -1210,6 +1268,8 @@ bool MediaPlayer::PlayVideo(const std::string& path, SDL_Renderer* renderer,
 			SharedHwDeviceFor(renderer), !zeroCopyDisabled,
 				EnsureAudioDevice())) return false;
 	VideoPlayback* raw = vp.get();
+	raw->perfPlayNs = perfPlay;
+	Perf::Event("Video started (not preloaded): " + FileNameOf(path));
 	videos.emplace(path, std::move(vp));
 	ActivateVideo(raw);
 	// (1.6.6) Stamp fade times after activation — same path as the
@@ -1332,6 +1392,9 @@ void MediaPlayer::UpdateVideoFrame(SDL_Renderer* renderer){
 					"continuing on the wall clock", vp->path.c_str());
 			}
 			vp->wallClockFallback = true;
+			perfWatchdogEvents++;
+			Perf::Event("Video clock watchdog: " + FileNameOf(vp->path)
+				+ " moved to the wall clock");
 		}
 	}
 
@@ -1373,14 +1436,34 @@ void MediaPlayer::UpdateVideoFrame(SDL_Renderer* renderer){
 			vp->bufferedFrames--;
 		}
 		PresentRingFrame(vp, renderer, vp->ring[vp->readIdx], zeroCopyFirstFrameFailed);
+		Perf::Count(Perf::Counter::VideoFramesShown);
+		Perf::Count(Perf::Counter::VideoFramesSkipped, skipCount);
+		if(!vp->perfFirstShown && Perf::On()){
+			vp->perfFirstShown = true;
+			const double ms = (double)(Perf::NowNs() - vp->perfPlayNs) / 1e6;
+			char buf[48];
+			std::snprintf(buf, sizeof(buf), "%.0f ms", ms);
+			Perf::Event("Video first frame on screen " + std::string(buf) + " after play: "
+				+ FileNameOf(vp->path));
+		}
 		vp->nextPTS = vp->ringPts[vp->readIdx];
 		vp->ringReady[vp->readIdx] = 0;
 		vp->readIdx = (vp->readIdx + 1) % vp->ringCapacity;
 		vp->bufferedFrames--;
+		vp->lastPresentTick = SDL_GetPerformanceCounter();
 		SDL_SignalCondition(vp->frameConsumed);
 	}
 
-	bool done = (vp->bufferedFrames <= 0 && !vp->threadRunning);
+	// (2.2.0) Nothing more is coming, and the last frame has had its time on
+	// screen. Wall time, not the playback clock, so a clip whose sound has
+	// run out still ends.
+	const double sinceLastPresent = vp->lastPresentTick == 0 ? 1.0e9
+		: (double)(SDL_GetPerformanceCounter() - vp->lastPresentTick) /
+		  (double)SDL_GetPerformanceFrequency();
+	bool done = (vp->bufferedFrames <= 0 && !vp->threadRunning &&
+		sinceLastPresent >= vp->frameDurationSec);
+	Perf::Set(Perf::Gauge::RingFrames, vp->bufferedFrames);
+	Perf::Set(Perf::Gauge::RingSize, vp->ringCapacity);
 	SDL_UnlockMutex(vp->mtx);
 
 	// (2.0.0) Automatic fall-back. If the very first zero-copy frame cannot be
@@ -1442,6 +1525,7 @@ void MediaPlayer::UpdateVideoFrame(SDL_Renderer* renderer){
 
 	if(done){
 		std::string p = vp->path;
+		Perf::Event("Video ended: " + FileNameOf(p));
 		active = nullptr;
 		// (2.0.0) Deliberately does NOT close the device. Erasing the
 		// VideoPlayback destroys its stream, which unbinds it; closing the
@@ -1450,9 +1534,42 @@ void MediaPlayer::UpdateVideoFrame(SDL_Renderer* renderer){
 	}
 }
 
+void MediaPlayer::PerfSample(Perf::Sample& out){
+	auto& cfg = Config::Instance();
+	out.preloadBytes = (int64_t)UsedPreloadBytes();
+	out.preloadBudget = (int64_t)cfg.videoPreloadBudgetMB * 1024 * 1024;
+	out.watchdogEvents = perfWatchdogEvents;
+	perfWatchdogEvents = 0;
+	VideoPlayback* vp = active;
+	if(!vp) return;
+	out.clip = FileNameOf(vp->path);
+	out.decodeMode = vp->zeroCopy ? "zero-copy" : vp->useHwDecode ? "read-back" : "software";
+	out.srcW = vp->srcWidth;  out.srcH = vp->srcHeight;
+	out.outW = vp->outWidth;  out.outH = vp->outHeight;
+	const uint64_t frames = vp->perfFrames, dec = vp->perfDecodeNs,
+		tr = vp->perfTransferNs, sc = vp->perfScaleNs, cpu = vp->perfThreadCpuNs;
+	const uint64_t n = frames - vp->perfSeenFrames;
+	out.decodedFrames = (int64_t)n;
+	if(n > 0){
+		out.decodeMs = (double)(dec - vp->perfSeenDecodeNs) / 1e6 / (double)n;
+		out.transferMs = (double)(tr - vp->perfSeenTransferNs) / 1e6 / (double)n;
+		out.scaleMs = (double)(sc - vp->perfSeenScaleNs) / 1e6 / (double)n;
+	}
+	// The thread's CPU clock is read when it decodes a frame; nothing
+	// decoded means it did (next to) nothing.
+	if(vp->perfSeenCpuNs > 0 && cpu >= vp->perfSeenCpuNs)
+		out.decodeCpuMs = (double)(cpu - vp->perfSeenCpuNs) / 1e6;
+	vp->perfSeenFrames = frames;
+	vp->perfSeenDecodeNs = dec;
+	vp->perfSeenTransferNs = tr;
+	vp->perfSeenScaleNs = sc;
+	vp->perfSeenCpuNs = cpu;
+}
+
 void MediaPlayer::StopVideo(){
 	if(!active) return;
 	std::string p = active->path;
+	Perf::Event("Video stopped: " + FileNameOf(p));
 	active = nullptr;
 	// Erasing destroys the VideoPlayback, whose stream unbinds itself. The
 	// device and any SFX playing on it are untouched.

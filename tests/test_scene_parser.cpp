@@ -3,9 +3,6 @@
 // every regression here breaks a live performance rather than a dev build.
 //
 // Deliberately not covered:
-//   - SceneParser::ParseLoop is a private stub that returns {} and is never
-//     called; loop expansion really happens in ExpandLoop. Left untested on
-//     purpose — see the note on the declaration in SceneParser.hpp.
 //   - Exact `Command::argument` text for commands whose argument is only
 //     used for debug/log display. Where `argument` is load-bearing (Show,
 //     Play, Clear group names) it is asserted.

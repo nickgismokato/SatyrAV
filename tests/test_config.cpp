@@ -47,6 +47,8 @@ TEST_CASE("Save then Load round-trips every field"){
 	c.videoPreloadMaxSeconds = 30;
 	c.videoZeroCopy = false;        // (2.0.0) non-default, to prove the round trip
 	c.audioDeviceName      = "Speakers (USB Audio)";
+	c.fontColour           = Colours::LIME_GREEN; // (2.2.0)
+	c.perfLogEnabled       = true;                // (2.2.0)
 	c.lastProject          = (tmp.Path() / "projects" / "MyRevy").string();
 
 	const auto projects = c.projectsDir;
@@ -59,6 +61,7 @@ TEST_CASE("Save then Load round-trips every field"){
 	// Scribble over the live values so a failed Load can't pass by accident.
 	c.fontSize = 1; c.masterWidth = 1; c.fullscreen = false;
 	c.audioDeviceName = "wrong";
+	c.fontColour = Colours::WHITE;
 
 	c.Load(path);
 
@@ -81,6 +84,10 @@ TEST_CASE("Save then Load round-trips every field"){
 	CHECK(c.projectsDir          == projects);
 	CHECK(c.fontsDir             == fonts);
 	CHECK(c.lastProject          == last);
+	CHECK(Config::FontColourName(c.fontColour) == "lime_green");
+	CHECK(c.perfLogEnabled == true);
+	c.perfLogEnabled = false;
+	c.fontColour = Colours::ORANGE; // the singleton outlives this test
 }
 
 TEST_CASE("Windows paths survive the round-trip (1.5.1 regression)"){
@@ -163,6 +170,8 @@ TEST_CASE("An empty config file gives the documented default values"){
 	CHECK(c.videoZeroCopy == true);  // (2.0.0) on unless switched off
 	CHECK(c.audioDeviceName.empty());
 	CHECK(c.fontPath.empty());
+	CHECK(Config::FontColourName(c.fontColour) == "orange"); // (2.2.0)
+	CHECK(c.perfLogEnabled == false);
 	// projectsDir / fontsDir were empty in the file, so EnsureDefaults
 	// resolved them against the platform defaults rather than leaving them
 	// blank — the app must always have somewhere to put projects.
@@ -229,4 +238,33 @@ TEST_CASE("ResolveFontPath does not double up the separator"){
 	CHECK(resolved.find("\\\\") == std::string::npos);
 
 	c.fontsDir = saved;
+}
+
+TEST_CASE("Font Colour names (2.2.0)"){
+	CHECK(Config::FontColourName(Colours::ORANGE)     == "orange");
+	CHECK(Config::FontColourName(Colours::WHITE)      == "white");
+	CHECK(Config::FontColourName(Colours::LIME_GREEN) == "lime_green");
+	// Written by hand: any case, a space or a dash; anything else is orange.
+	CHECK(Config::FontColourName(Config::FontColourFromName("Lime Green")) == "lime_green");
+	CHECK(Config::FontColourName(Config::FontColourFromName("lime-green")) == "lime_green");
+	CHECK(Config::FontColourName(Config::FontColourFromName("WHITE"))      == "white");
+	CHECK(Config::FontColourName(Config::FontColourFromName("purple"))     == "orange");
+	CHECK(Config::FontColourName(Config::FontColourFromName(""))           == "orange");
+}
+
+TEST_CASE("Operator UI colours follow Font Colour (2.2.0)"){
+	auto& c = Config::Instance();
+	const Colour saved = c.fontColour;
+	auto same = [](Colour a, Colour b){ return a.r == b.r && a.g == b.g && a.b == b.b; };
+
+	c.fontColour = Colours::LIME_GREEN;
+	CHECK(same(UiColours::Accent(), Colours::LIME_GREEN));
+	CHECK(same(UiColours::Plain(),  Colours::WHITE));
+
+	// A white accent would hide the selection, so the other rows go grey.
+	c.fontColour = Colours::WHITE;
+	CHECK(same(UiColours::Accent(), Colours::WHITE));
+	CHECK_FALSE(same(UiColours::Plain(), Colours::WHITE));
+
+	c.fontColour = saved;
 }

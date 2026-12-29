@@ -79,6 +79,30 @@ With **Show Log & Subtitles** on (Options; off by default), a show writes into t
 
 **Safe in a crash.** The `.log` is written line by line, and the subtitle files are rewritten each time a subtitle ends, so only what was on screen at that moment is lost.
 
+
+## The performance log
+
+With **Performance Log** on (Options; off by default), a show also writes two files into the project's `perflog/` folder, from its first cue until you leave the project:
+
+| File | What's in it |
+|---|---|
+| `MatRevy2026-2026-12-24-1-perf.log` | The machine (Windows version, CPU, RAM, graphics card and driver, VRAM, every screen and its refresh rate, vsync, capture, the slave and targeted display, the relevant settings), then a timed line for every cue, scene, video and preload, and every **spike**: a frame longer than two refresh intervals, with what took the time and the last cue. |
+| `…-1-perf.csv` | One row per second: frames per second, frame times (shortest, average, longest, 95th and 99th percentile), how long each part of a frame took, how much text was drawn, video decode times, frames skipped, RAM, VRAM, CPU. Opens in LibreOffice and Excel; in a Danish Excel use **Data → From Text/CSV** and choose comma as the separator and English as the language, or the numbers are read wrong. |
+
+```txt
+00:03:12.418  Cue Scene Intro, line 12: play intro.mp4
+00:03:12.420  Video started (preloaded): intro.mp4
+00:03:12.452  Video first frame on screen 32 ms after play: intro.mp4
+00:03:15.901  SPIKE 51.2 ms: capture_readback 31.4 slave_video 6.0 present_slave 5.1 | not measured 2.3 | last cue: Scene Intro, line 12: play intro.mp4
+```
+
+The files are written once a second and the measuring itself is cheap, and a crash loses at most a second. Still, leave it off for a show you are not measuring. The `D` popup shows the last second's numbers while the log is on.
+
+To read a run, `tools/perflog-summary.py` (Python 3, in the source code) prints the worst seconds, where the frame time went and the memory peaks; with `--plot frames.png` and matplotlib it also draws the frame times:
+
+```bash
+python3 tools/perflog-summary.py perflog/MatRevy2026-2026-12-24-1-perf.csv
+```
 ## Other files SatyrAV writes
 
 | File | When |

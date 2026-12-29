@@ -30,6 +30,17 @@ namespace Colours{
 	constexpr Colour HEADER_BG    = {0x19, 0x27, 0x38, 0xFF};
 }
 
+// (2.2.0) Colours of the operator UI on the master, from Options → Font
+// Colour (`[display] font_colour`). Accent is headings, values, the focused
+// field and the selected row; Plain is the other rows. Plain is a light grey
+// when the accent is white, so the selection still shows. Warnings that are
+// orange because they are warnings (the Debug popup's capture and decode
+// lines, a failed mark) stay Colours::ORANGE. Never used on the slave.
+namespace UiColours{
+	Colour Accent();
+	Colour Plain();
+}
+
 // (2.0.1) The one colour reader, used by every colour option and by the
 // `colour(...)` modifier. Before 2.0.1 there were three, which disagreed:
 // the background accepted five names and no hex, subtitles three names,

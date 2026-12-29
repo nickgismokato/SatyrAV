@@ -10,6 +10,10 @@
 		{ "include": "#particle-tunables" },
 		{ "include": "#animation-keys" },
 		{ "include": "#font-directives" },
+		{ "include": "#for-line" },
+		{ "include": "#if-line" },
+		{ "include": "#block-end" },
+		{ "include": "#loop-index" },
 		{ "include": "#commands" },
 		{ "include": "#group-block" },
 		{ "include": "#loop-block" },
@@ -56,6 +60,39 @@
 			"captures": {
 				"1": { "name": "keyword.control.loop.ngk" }
 			}
+		},
+		"for-line": {
+			"comment": "`for NAME in (FROM,TO,STEP) do`.",
+			"match": "^\\s*(for)\\s+([^\\s=(]+)\\s+(in)(?=[\\s(])([^#]*?)(?<=[\\s)])(do)(?=\\s*(?:#|$))",
+			"captures": {
+				"1": { "name": "keyword.control.loop.ngk" },
+				"2": { "name": "variable.other.index.ngk" },
+				"3": { "name": "keyword.control.loop.ngk" },
+				"4": { "patterns": [{ "include": "#loop-index" }, { "include": "#numbers" }] },
+				"5": { "name": "keyword.control.loop.ngk" }
+			}
+		},
+		"if-line": {
+			"comment": "`if NAME == NUMBER do`.",
+			"match": "^\\s*(if)(?=\\s)([^#]*?)(==|!=|<=|>=|<|>)([^#]*?)(?<=\\s)(do)(?=\\s*(?:#|$))",
+			"captures": {
+				"1": { "name": "keyword.control.conditional.ngk" },
+				"2": { "patterns": [{ "include": "#loop-index" }, { "include": "#numbers" }] },
+				"3": { "name": "keyword.operator.comparison.ngk" },
+				"4": { "patterns": [{ "include": "#loop-index" }, { "include": "#numbers" }] },
+				"5": { "name": "keyword.control.conditional.ngk" }
+			}
+		},
+		"block-end": {
+			"match": "^\\s*(end\\s+do|end\\s+if|break)(?=\\s*(?:#|$))",
+			"captures": {
+				"1": { "name": "keyword.control.loop.ngk" }
+			}
+		},
+		"loop-index": {
+			"comment": "`.[i].`: the index of a for loop; two in a row may share a dot.",
+			"match": "(?:\\.|(?<=\\]\\.))\\[([^\\s\\[\\],.]+)\\]\\.",
+			"name": "variable.other.index.ngk"
 		},
 		"run-block": {
 			"match": "(?<![A-Za-z0-9_])(run)(?=\\s*\\{)",
@@ -122,7 +159,8 @@
 					"begin": "\"",
 					"end": "\"",
 					"patterns": [
-						{ "name": "constant.character.escape.ngk", "match": "\\\\." }
+						{ "name": "constant.character.escape.ngk", "match": "\\\\." },
+						{ "include": "#loop-index" }
 					]
 				},
 				{
@@ -130,7 +168,8 @@
 					"begin": "'",
 					"end": "'",
 					"patterns": [
-						{ "name": "constant.character.escape.ngk", "match": "\\\\." }
+						{ "name": "constant.character.escape.ngk", "match": "\\\\." },
+						{ "include": "#loop-index" }
 					]
 				},
 				{
@@ -138,7 +177,8 @@
 					"begin": "´",
 					"end": "´",
 					"patterns": [
-						{ "name": "constant.character.escape.ngk", "match": "\\\\." }
+						{ "name": "constant.character.escape.ngk", "match": "\\\\." },
+						{ "include": "#loop-index" }
 					]
 				}
 			]

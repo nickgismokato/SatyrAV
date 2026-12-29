@@ -23,15 +23,22 @@ MyRevy2026/
 ├── sound/
 │   ├── theme.mp3
 │   └── applause.wav
+├── texfiles/            # Manuscripts for the TeX import (H, then T)
+│   └── finale.tex
 ├── fix-it/              # Lines marked with O during a show
 │   └── ErrorInFiles-2026-11-24.LOG
-└── showlog/             # Show log and per-act subtitles (Show Log & Subtitles on)
+├── showlog/             # Show log and per-act subtitles (Show Log & Subtitles on)
+└── perflog/             # Performance logs (Performance Log on)
     ├── MatRevy2026-2026-12-24-1.log
     ├── MatRevy2026-2026-12-24-1-Akt1.srt
     └── MatRevy2026-2026-12-24-1-Akt1.ass
 ```
 
+The `texfiles/` folder is created when the project is opened; see [project.md](../howto/project.md#importing-manuscripts).
+
 The `fix-it/` folder is created when the project is opened. It holds one `ErrorInFiles-YYYY-MM-DD.LOG` per day on which the `O` key was used; see [controls.md](../howto/controls.md#marking-a-line-to-fix-later).
+
+The `perflog/` folder is created by the first cue of a show, only when *Performance Log* is on: a `-perf.csv` with one row per second and a `-perf.log` with the machine, events and spikes (`core/PerfLog`); see [structure.md](../howto/structure.md#the-performance-log).
 
 The `showlog/` folder is created by the first cue of a show, only when *Show Log & Subtitles* is on in Options. Each run writes a `.log` and, per act, an `.srt` and an `.ass` (`core/ShowLog`, `core/Subtitles`); see [structure.md](../howto/structure.md#the-show-log-and-subtitles).
 
@@ -161,6 +168,9 @@ Settings that belong to the machine rather than to a project. The file lives at 
 | `[display] slave_windowed` | `false` | Open the slave as a window instead of fullscreen (development). |
 | `[display] capture_enabled`, `capture_display` | `false`, `0` | The capture mirror and the display it opens on. |
 | `[display] show_clock` | `false` | Clock and stopwatches on the master. **Clock on Master** in Options. |
+| `[display] font_colour` | `'orange'` | Accent colour of the operator screens: headings, values, the focused field and the selected row. `orange`, `white` or `lime_green`. **Font Colour** in Options. With `white` the other rows turn light grey, so the selection still shows. Never affects the slave. |
+| `[showlog] enabled` | `false` | The show log and subtitles. **Show Log & Subtitles** in Options. |
+| `[perflog] enabled` | `false` | The performance log. **Performance Log** in Options. |
 | `[paths] projects`, `fonts` | empty | Where projects and shared fonts live. Empty means the default locations below. |
 | `[paths] last_project` | empty | Remembered by the application. |
 | `[video] preload_budget_mb` | `4096` | Total budget for preloaded video. |

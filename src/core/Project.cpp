@@ -32,6 +32,8 @@ ProjectData Project::Create(
 	fs::create_directories(projectPath + "/pictures");
 	// (2.0.1) For the `O` mark-line log; opening a project also makes it.
 	fs::create_directories(projectPath + "/fix-it");
+	// (2.2.0) Manuscripts for the TeX import (H, then T).
+	fs::create_directories(projectPath + "/texfiles");
 
 	// Copy the logo as an example image
 	std::string logoSrc = FindAsset("satyr-logo-body.png");

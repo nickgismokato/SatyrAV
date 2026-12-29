@@ -94,7 +94,7 @@ From the main menu. These belong to the computer, not to a project; they are sav
 | Field | What it does |
 |---|---|
 | Font Size | Text on the master (the operator's screen). Also the slave's size when neither project nor scene sets one. |
-| Font Colour | Not used at the moment: it is neither saved nor applied (see [known bugs](../known-bugs.md)). |
+| Font Colour | The highlight colour of SatyrAV's own screens on the master: headings, values, the focused field and the selected row. Orange (default), White or Lime Green. With White the other rows turn light grey, so you can still see what is selected. Orange warnings in the Debug popup stay orange. It never changes anything on the slave. |
 | Projects Directory | Where your projects are. ENTER opens a folder dialog; you can also type the path. |
 | Secondary Display | Which screen is the slave. |
 | Slave Window Mode | *Fullscreen* for shows; *Windowed* to work on one screen. |
@@ -102,5 +102,6 @@ From the main menu. These belong to the computer, not to a project; they are sav
 | Audio Output | The sound device; *Default* follows the system. |
 | Clock on Master | The time, the scene stopwatch and the show stopwatch on the master. |
 | Show Log & Subtitles | Write the show log and the per-act subtitle files — turn on for shows that are recorded. See [structure.md](structure.md#the-show-log-and-subtitles). |
+| Performance Log | Measure what every frame costs and write it to the project's `perflog/` folder — turn on when a machine stutters or is new. Off by default. See [structure.md](structure.md#the-performance-log). |
 
 A few settings have no field and are changed in `config.toml` by hand — video preloading and the zero-copy switch among them. They are listed in [project-structure.md](../dev/project-structure.md#global-settings--configtoml).

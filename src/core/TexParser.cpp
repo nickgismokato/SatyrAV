@@ -22,14 +22,6 @@ bool IsLetter(char c){
 	return std::isalpha((unsigned char)c) != 0;
 }
 
-// Environments whose body is kept as raw source instead of being parsed.
-/* Not needed for this 
-bool IsVerbatimEnvironment(const std::string& name){
-	return name == "verbatim" || name == "verbatim*" || name == "lstlisting"
-		|| name == "minted" || name == "comment";
-}
-*/
-
 // Single-use recursive-descent reader over one source string.
 class Reader{
 public:
@@ -101,7 +93,8 @@ private:
 		std::string name;
 		while(!AtEnd() && IsLetter(Peek())) name += Advance();
 		if(Peek() == '*') name += Advance();
-		SkipInlineSpace();
+		// Not the newline: in a song, lines are what matters.
+		SkipInlineSpace(false);
 		return name;
 	}
 
@@ -119,18 +112,6 @@ private:
 		if(AtEnd()) Warn(openLine, "unclosed '{'");
 		else Advance();
 		return out;
-	}
-
-	std::string ReadRawUntil(const std::string& terminator, int startLine){
-		size_t end = s.find(terminator, i);
-		if(end == std::string::npos){
-			Warn(startLine, "missing '" + terminator + "'");
-			end = s.size();
-		}
-		std::string raw = s.substr(i, end - i);
-		while(i < end) Advance();
-		i = std::min(end + terminator.size(), s.size());
-		return raw;
 	}
 
 	std::string ReadMathUntil(const std::string& closer, int startLine){
@@ -206,9 +187,30 @@ private:
 		cmd.name = name;
 		cmd.line = startLine;
 		if(IsLetter(name[0])){
-			ParseArguments(cmd, true);
+			ParseArguments(cmd, false);
 		}else if(name == "\\" && PeekArgumentOpener('[', false)){
 			// `\\[2pt]` — the only control symbol that takes an argument.
+			int openLine = line;
+			Advance();
+			cmd.optArgs.push_back(ParseList(StopAt::CloseBracket, "", openLine));
+		}
+		return cmd;
+	}
+
+	// revy.sty's \role{I}[Actor], \sings{S}[Omkvæd] and \says{H}[glad]: the
+	// optional argument comes *after* the mandatory one. Both on the same
+	// line, so a lyric or stage direction on the next is not taken for one.
+	TexNode ParseRevyCommand(const std::string& name, int startLine){
+		TexNode cmd;
+		cmd.kind = TexNodeKind::Command;
+		cmd.name = name;
+		cmd.line = startLine;
+		if(PeekArgumentOpener('{', false)){
+			int openLine = line;
+			Advance();
+			cmd.args.push_back(ParseList(StopAt::CloseBrace, "", openLine));
+		}
+		if(PeekArgumentOpener('[', false)){
 			int openLine = line;
 			Advance();
 			cmd.optArgs.push_back(ParseList(StopAt::CloseBracket, "", openLine));
@@ -224,13 +226,6 @@ private:
 		// Arguments must start on the \begin line, so a body that opens
 		// with `{` or `[` on the next line isn't mistaken for one.
 		ParseArguments(env, false);
-		
-		/*Old, Not needed
-		if(IsVerbatimEnvironment(env.name))
-			env.text = ReadRawUntil("\\end{" + env.name + "}", startLine);
-		else
-		*/
-		
 		env.children = ParseList(StopAt::EndEnvironment, env.name, startLine);
 		return env;
 	}
@@ -281,8 +276,9 @@ private:
 				int startLine = line;
 				Advance();
 				std::string name = ReadControlName();
-				std::unordered_set<std::string> notNeeded = {
-					"documentclass", "usepackage", "revyname", "revyyear", "version", "status", "author", "melody", "maketitle", "responsible", "writtenbyname", "melodyname", "responsibletext", "rolename", "propname", "says", "does", "scene"
+				// Skipped by name; what follows in {} is read as a plain group.
+				static const std::unordered_set<std::string> notNeeded = {
+					"documentclass", "usepackage", "revyname", "revyyear", "version", "status", "maketitle", "responsible", "writtenbyname", "melodyname", "responsibletext", "rolename", "propname"
 				};
 				if(name.empty()){
 					AppendText(nodes, "\\"); // lone backslash at end of file
@@ -294,16 +290,8 @@ private:
 					std::string endName = ReadBraceRaw();
 					if(stop == StopAt::EndEnvironment && endName == envName) return nodes;
 					Warn(startLine, "\\end{" + endName + "} without matching \\begin, ignored");
-				}else if(name == "role"){
-					continue;
-					/*
-					For now we do nothing. But this is where we do the logic to find the actor.
-					*/
-				}else if(name == "sings"){
-					continue;
-					/*
-					For now we do nothing. But this is where we do the logic to write the 'text "This is a lyrics"'.
-					*/
+				}else if(name == "role" || name == "sings" || name == "says"){
+					nodes.push_back(ParseRevyCommand(name, startLine));
 				}else if(name == "(" || name == "["){
 					TexNode math;
 					math.kind = TexNodeKind::Math;
